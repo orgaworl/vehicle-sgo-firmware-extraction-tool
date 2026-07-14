@@ -60,7 +60,7 @@ def inspect_sgo(path: Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Inspect VAG FRF/SGO firmware containers")
     parser.add_argument("files", nargs="+", type=Path)
-    parser.add_argument("--frf-key", type=Path, default=Path("VW_Flash_ref/data/frf.key"))
+    parser.add_argument("--frf-key", type=Path, default=Path("data/frf.key"))
     args = parser.parse_args()
     for path in args.files:
         suffix = path.suffix.lower()

@@ -1,0 +1,17 @@
+﻿[project]
+name = "vehicle-sgo-firmware-extraction-tool"
+version = "0.1.0"
+description = "Vehicle ECU firmware extraction helpers for SGO, FRF, ODX, SGM and related files"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+authors = [
+    { name = "orgaworl" }
+]
+dependencies = []
+
+[project.scripts]
+firmware-extract = "main:main"
+
+[tool.uv]
+package = false

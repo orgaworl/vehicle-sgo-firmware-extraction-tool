@@ -321,12 +321,8 @@ def parse(path: Path, payload_mode: str, bcb_keys: tuple[bytes, ...]) -> tuple[i
 
 def block_name(stem: str, block: Block) -> str:
     if block.mode == "rawobj":
-        return f"({safe(stem)})_rawobj_0x{block.data_pos:X}-0x{block.data_end:X}_0x{len(block.data):X}.bin"
-    return (
-        f"({safe(stem)})_b{block.index}_"
-        f"0x{block.addr0:08X}-0x{block.addr1:08X}_"
-        f"0x{block.block_size:X}_{block.mode}.bin"
-    )
+        return f"rawobj_0x{block.data_pos:X}-0x{block.data_end:X}_0x{len(block.data):X}.bin"
+    return f"sgo_0x{block.addr0:08X}-0x{block.addr1:08X}_0x{block.block_size:X}.bin"
 
 
 def combine(blocks: list[Block]) -> tuple[int, int, bytes, list[str]]:
@@ -409,31 +405,50 @@ def extract(path: Path, outdir: Path | None, payload_mode: str, bcb_keys: tuple[
 
     base, top, image, warnings = combine(blocks)
     if len(blocks) == 1 and blocks[0].mode == "rawobj":
-        combined_name = f"{safe(path.stem)}_rawobj_combined_0x{base:08X}-0x{top:08X}.bin"
+        combined_name = f"rawobj_combined_0x{base:08X}-0x{top:08X}.bin"
         warnings.append("rawobj output has unresolved flash addresses; combined file is a convenience copy, not a flash-addressed image")
     else:
-        combined_name = f"{safe(path.stem)}_combined_0x{base:08X}-0x{top:08X}_fillFF.bin"
+        combined_name = f"combined_0x{base:08X}-0x{top:08X}.bin"
     (outdir / combined_name).write_bytes(image)
 
-    summary_name = f"{safe(path.stem)}_summary.txt"
+    summary_name = "summary.txt"
     write_summary(outdir / summary_name, path, src_size, outdir, blocks, combined_name, base, top, warnings)
     return outdir
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Split SGO files into blocks and build a gap-filled combined image")
-    parser.add_argument("sgo", type=Path, help="input .sgo file")
-    parser.add_argument("-o", "--outdir", type=Path, help="output directory; default is extracted/<sgo_stem>")
-    parser.add_argument(
-        "--payload-mode",
-        choices=("auto", "decoded", "encoded"),
-        default="auto",
-        help="decoded=BCB-decoded block bytes, encoded=stored block payload after SGO inversion, auto=decoded if possible else encoded",
+    epilog = r"""Output files:
+  block .bin files     One binary file per SGO flash block.
+  combined .bin        Merged binary image.
+  summary .txt         Parsed metadata, offsets, checksums, warnings, and block details.
+
+Examples:
+  uv run python .\src\sgo_extract.py firmware\VW\example.sgo
+  uv run python .\src\sgo_extract.py firmware\VW\example.sgo -o extracted\vw_sgo
+  uv run python .\src\sgo_extract.py firmware\VW\example.sgo --payload-mode decoded
+"""
+    parser = argparse.ArgumentParser(
+        prog='sgo-extract',
+        description='Split an automotive SGO file into flash blocks and build a gap-filled combined image.',
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=epilog,
     )
-    parser.add_argument(
-        "--bcb-key",
-        default=",".join(key.decode("ascii") for key in DEFAULT_BCB_TYPE1_KEYS),
-        help="comma-separated BCB Type1 XOR keys to try, in order",
+    required = parser.add_argument_group('required arguments')
+    required.add_argument('sgo', type=Path, metavar='SGO_FILE', help='Required. Input .sgo firmware file to parse and extract.')
+    optional = parser.add_argument_group('optional arguments')
+    optional.add_argument('-o', '--outdir', type=Path, metavar='DIR', help='Optional. Output directory. Default: extracted/<sgo_stem>.')
+    optional.add_argument(
+        '--payload-mode',
+        choices=('auto', 'decoded', 'encoded'),
+        default='auto',
+        metavar='MODE',
+        help='Optional. auto=decoded when possible else encoded; decoded=BCB-decoded bytes; encoded=stored payload after SGO inversion. Default: auto.',
+    )
+    optional.add_argument(
+        '--bcb-key',
+        default=','.join(key.decode('ascii') for key in DEFAULT_BCB_TYPE1_KEYS),
+        metavar='KEYS',
+        help='Optional. Comma-separated BCB Type1 XOR keys to try in order. Default: built-in known VAG keys.',
     )
     args = parser.parse_args()
     bcb_keys = tuple(item.encode("latin1") for item in args.bcb_key.split(",") if item)
