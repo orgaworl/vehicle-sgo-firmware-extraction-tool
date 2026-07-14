@@ -2,18 +2,19 @@
 
 A Python/uv toolkit for extracting and analyzing automotive ECU firmware containers.
 
-The main purpose of this tool is to decrypt/decode different automotive ECU firmware formats and convert them into a unified segmented binary form for reverse engineering, binary comparison, and follow-up research.
+The main purpose of this tool is to decrypt/decode different automotive ECU firmware formats and convert them into a unified segmented binary form for reverse engineering, binary comparison, and follow-up research. File type detection uses file header content first, then falls back to the file suffix.
 
 ## Supported Formats and Processing
 
 | Firmware/container type | Processing method |
 | --- | --- |
 | `.sgo` | Parses VAG/Bosch SGO metadata and flash blocks; extracts blocks by address; automatically tries BCB Type1 decoding. |
-| `.sgm` | Parses XML/MIME structure; reads `DATENBLOCK` address, size, and base64 data; removes MIME headers and decodes the payload. |
-| `.odx` | Parses ODX XML; finds hexadecimal strings in `<FLASHDATA><DATA>`; skips DATA entries smaller than `0x100` bytes by default and converts the remaining payloads to binary. |
-| `.frf` | Decrypts FRF with `data/frf.key`; verifies the decrypted result as ZIP; extracts ZIP members; if nested ODX/SGM files exist, continues with the corresponding parsing flow. |
-| `.zip` | Extracts ZIP members; if nested `.odx` or `.sgm` files exist, continues converting them into segmented binary output. |
-| `.bin`, `.sox`, `.stt`, `.frf-f`, `.iso`, `.zzz`, `.xsl`, `.txt` | No decoding is performed; files are copied directly. |
+| `.sgm` | Parses XML/MIME structure; reads `DATENBLOCK` address, size, and base64 data; removes MIME headers and decodes the payload; multi-block files get a combined image, while single-block files keep only the segmented binary. |
+| `.odx` / `.odx-f` | Parses ODX XML; finds hexadecimal strings in `<FLASHDATA><DATA>`; skips DATA entries smaller than `0x100` bytes by default and converts the remaining payloads to binary. |
+| `.frf` / `.frf-f` | Decrypts FRF with `data/frf.key`; verifies the decrypted result as ZIP; extracts ZIP members; if nested ODX/SGM files exist, continues with the corresponding parsing flow. |
+| `.zip`, `.tar`, `.tgz`, `.tar.gz`, `.7z`, `.rar` | Extracts archive members; if nested `.odx`, `.odx-f`, or `.sgm` files exist, continues converting them into segmented binary output. `.7z` / `.rar` require a system `7z`, `7zz`, or `7za` command. |
+| `.mot`, `.s19`, `.srec` | Parses Motorola S-record text records, validates count/checksum fields, and converts address-based data to segmented binary; multi-segment inputs get a combined image. |
+| `.bin`, `.sox`, `.stt`, `.iso`, `.zzz`, `.xsl`, `.txt` | No decoding is performed; files are copied directly. |
 
 ## Requirements
 
@@ -86,7 +87,7 @@ Common output names:
 - `manifest.csv`: batch extraction status list
 - `source.sgm`, `source.odx`, etc.: copied source container
 - `sgm_0xSTART-0xEND_0xSIZE.bin`: decoded SGM segment
-- `combined_0xSTART-0xEND.bin`: combined binary image covering START-END; gaps use `0xFF`
+- `combined_0xSTART-0xEND.bin`: combined binary image for multi-block firmware, covering START-END with gaps filled by `0xFF`; not generated for single-block inputs.
 - `odx_data_NN_0xSIZE.bin`: binary file converted from ODX hexadecimal data
 - `decrypted.zip`: decrypted FRF ZIP container
 
@@ -102,6 +103,7 @@ Common output names:
 - `src/sgo_extract.py`: SGO extraction module called by `main.py`
 - `src/inspect_vag_firmware.py`: firmware inspection helper
 - `data/frf.key`: FRF decryption key
+- `test_firm/`: typical firmware samples for regression testing across formats and header-based detection
 
 ## External Reference Data
 

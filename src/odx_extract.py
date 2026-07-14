@@ -56,7 +56,8 @@ def extract_odx_hex_data(odx_path: Path, outdir: Path, min_data_size: int = 0x10
 
 def process_extracted_odx_files(outdir: Path, min_data_size: int = 0x100) -> list[Row]:
     rows: list[Row] = []
-    for odx_path in sorted(outdir.glob('*.odx')):
+    odx_files = list(outdir.glob('*.odx')) + list(outdir.glob('*.odx-f'))
+    for odx_path in sorted(odx_files):
         rows.extend(extract_odx_hex_data(odx_path, outdir, min_data_size))
     return rows
 

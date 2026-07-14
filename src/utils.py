@@ -66,3 +66,103 @@ def parse_int_value(value: str) -> int:
 def first_tag_text(text_value: str, tag: str) -> str:
     match = re.search(rf'<{tag}[^>]*>(.*?)</{tag}>', text_value, re.S | re.I)
     return match.group(1).strip() if match else ''
+
+SUPPORTED_SUFFIXES = {'.sgo', '.sgm', '.odx', '.odx-f', '.frf', '.frf-f', '.zip', '.tar', '.tgz', '.tar.gz', '.tbz', '.tbz2', '.tar.bz2', '.txz', '.tar.xz', '.7z', '.rar', '.mot', '.s19', '.srec', '.bin', '.sox', '.stt', '.iso', '.zzz', '.xsl', '.txt'}
+RAW_SUFFIXES = {'.bin', '.sox', '.stt', '.iso', '.zzz', '.xsl', '.txt'}
+
+
+
+
+def compound_suffix(path: Path) -> str:
+    name = path.name.lower()
+    for suffix in ('.tar.gz', '.tar.bz2', '.tar.xz', '.odx-f', '.frf-f'):
+        if name.endswith(suffix):
+            return suffix
+    suffix = path.suffix.lower()
+    if suffix == '.gz' and name.endswith('.tgz'):
+        return '.tgz'
+    if suffix == '.bz2' and name.endswith('.tbz2'):
+        return '.tbz2'
+    if suffix == '.xz' and name.endswith('.txz'):
+        return '.txz'
+    return suffix
+
+
+def archive_type_from_suffix(path: Path) -> str:
+    return compound_suffix(path)
+
+
+def suffix_type_hint(path: Path) -> str:
+    suffix = compound_suffix(path)
+    if suffix == '.odx-f':
+        return '.odx'
+    if suffix == '.frf-f':
+        return '.frf'
+    return suffix
+
+
+def looks_like_srecord(text: str) -> bool:
+    records = 0
+    for line in text.splitlines()[:20]:
+        line = line.strip()
+        if not line:
+            continue
+        if len(line) >= 10 and line[0].upper() == 'S' and line[1:2] in {'0', '1', '2', '3', '5', '7', '8', '9'}:
+            try:
+                bytes.fromhex(line[2:])
+            except ValueError:
+                return False
+            records += 1
+    return records > 0
+
+def decrypt_frf_prefix(encrypted_data: bytes, key_material: bytes) -> bytes:
+    output = bytearray()
+    key_index = 0
+    first_seed = 0
+    second_seed = 1
+    for data_byte in encrypted_data:
+        key_byte = key_material[key_index]
+        first_seed = ((first_seed + key_byte) * 3) & 0xFF
+        decrypted_byte = data_byte ^ (first_seed ^ 0xFF ^ second_seed ^ key_byte)
+        output.append(decrypted_byte)
+        second_seed = ((second_seed + 1) * first_seed) & 0xFF
+        key_index = (key_index + 1) % len(key_material)
+    return bytes(output)
+
+
+def detect_firmware_type(path: Path, frf_key: Path | None = None) -> str:
+    suffix = suffix_type_hint(path)
+    head = path.read_bytes()[:65536]
+    stripped = head.lstrip()
+
+    if head.startswith(b'SGML Object File'):
+        return '.sgo'
+    if head.startswith((b'PK\x03\x04', b'PK\x05\x06', b'PK\x07\x08')):
+        return '.zip'
+    if head.startswith(b'7z\xBC\xAF\x27\x1C'):
+        return '.7z'
+    if head.startswith(b'Rar!\x1A\x07'):
+        return '.rar'
+    if len(head) > 265 and head[257:262] == b'ustar':
+        return '.tar'
+
+    text_head = stripped[:65536].decode('latin1', errors='ignore').lower()
+    if '<datenblock' in text_head or '<datenblock-daten' in text_head:
+        return '.sgm'
+    if '<flashdata' in text_head or '<odx' in text_head or '<data-format' in text_head:
+        return '.odx'
+    if looks_like_srecord(stripped[:65536].decode('ascii', errors='ignore')):
+        return '.mot'
+
+    if frf_key and frf_key.exists() and head:
+        try:
+            decrypted_head = decrypt_frf_prefix(head[:8], frf_key.read_bytes())
+            if decrypted_head.startswith((b'PK\x03\x04', b'PK\x05\x06', b'PK\x07\x08')):
+                return '.frf'
+        except Exception:
+            pass
+
+    if suffix in SUPPORTED_SUFFIXES:
+        return suffix
+    return suffix
+

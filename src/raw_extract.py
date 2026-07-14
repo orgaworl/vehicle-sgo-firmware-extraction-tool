@@ -5,7 +5,7 @@ from pathlib import Path
 
 from utils import Row, source_copy_name, write_summary
 
-COPY_SUFFIXES = {'.bin', '.sox', '.stt', '.frf-f', '.iso', '.zzz', '.xsl', '.txt'}
+COPY_SUFFIXES = {'.bin', '.sox', '.stt', '.iso', '.zzz', '.xsl', '.txt'}
 
 
 def extract_raw(path: Path, outdir: Path) -> list[Row]:

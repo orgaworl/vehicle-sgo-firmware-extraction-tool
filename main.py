@@ -22,37 +22,41 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / 'src'))
 
 from frf_extract import extract_frf
+from mot_extract import extract_mot
 from odx_extract import extract_odx
 from raw_extract import COPY_SUFFIXES, extract_raw
 from sgm_extract import extract_sgm
 from sgo_extract import DEFAULT_BCB_TYPE1_KEYS, extract as extract_sgo
-from utils import safe
-from zip_extract import extract_zip
+from utils import detect_firmware_type, safe
+from zip_extract import ARCHIVE_SUFFIXES, extract_zip
 
 
 def extract_one(path: Path, outdir: Path | None, frf_key: Path, payload_mode: str, bcb_keys: tuple[bytes, ...], odx_min_data_size: int) -> Path:
-    suffix = path.suffix.lower()
+    detected_type = detect_firmware_type(path, frf_key)
     outdir = outdir or Path('extracted') / safe(path.stem)
     outdir.mkdir(parents=True, exist_ok=True)
 
-    if suffix == '.sgo':
+    if detected_type == '.sgo':
         return extract_sgo(path, outdir, payload_mode, bcb_keys)
-    if suffix == '.frf':
+    if detected_type == '.frf':
         extract_frf(path, outdir, frf_key, odx_min_data_size)
         return outdir
-    if suffix == '.zip':
+    if detected_type in ARCHIVE_SUFFIXES:
         extract_zip(path, outdir, odx_min_data_size)
         return outdir
-    if suffix == '.odx':
+    if detected_type == '.mot':
+        extract_mot(path, outdir)
+        return outdir
+    if detected_type == '.odx':
         extract_odx(path, outdir, odx_min_data_size)
         return outdir
-    if suffix == '.sgm':
+    if detected_type == '.sgm':
         extract_sgm(path, outdir)
         return outdir
-    if suffix in COPY_SUFFIXES:
+    if detected_type in COPY_SUFFIXES:
         extract_raw(path, outdir)
         return outdir
-    raise ValueError(f'unsupported suffix {path.suffix}')
+    raise ValueError(f'unsupported file type {detected_type or path.suffix}')
 
 
 def batch_extract(files: list[Path], out_root: Path, frf_key: Path, payload_mode: str, bcb_keys: tuple[bytes, ...], odx_min_data_size: int) -> Path:
@@ -72,6 +76,7 @@ def batch_extract(files: list[Path], out_root: Path, frf_key: Path, payload_mode
         rows.append({
             'file': str(path),
             'suffix': path.suffix.lower(),
+            'detected_type': detect_firmware_type(path, frf_key),
             'size': path.stat().st_size,
             'status': status,
             'outputs': output_count,
@@ -94,7 +99,7 @@ def batch_extract(files: list[Path], out_root: Path, frf_key: Path, payload_mode
         '',
         'By suffix:',
     ]
-    suffix_counts = Counter((row['suffix'], row['status']) for row in rows)
+    suffix_counts = Counter((row['detected_type'], row['status']) for row in rows)
     for (suffix, status), count in sorted(suffix_counts.items()):
         lines.append(f'- {suffix} {status}: {count}')
     (out_root / 'summary.txt').write_text('\n'.join(lines) + '\n', encoding='utf-8')
@@ -105,8 +110,9 @@ def main() -> None:
     epilog = r"""Supported input types:
   .sgo                  Split SGO into flash blocks and build a combined image.
   .frf                  Decrypt VAG FRF, unpack ZIP contents, then process nested ODX/SGM.
-  .zip                  Unpack ZIP contents, then process nested ODX/SGM.
-  .odx                  Extract FLASHDATA <DATA> hex payloads to .bin; small DATA entries are skipped by default.
+  .zip/.tar/.7z/.rar    Unpack archive contents, then process nested ODX/SGM.
+  .odx/.odx-f           Extract FLASHDATA <DATA> hex payloads to .bin; small DATA entries are skipped by default.
+  .mot/.s19/.srec        Convert Motorola S-record text to segmented binary.
   .sgm                  Decode DATENBLOCK base64 segments and build combined image.
   .bin/.sox/.stt/...    Copy raw artifact to the output directory.
 
@@ -131,7 +137,7 @@ Examples:
         nargs='+',
         type=Path,
         metavar='FILE',
-        help='Required. One or more input files: .sgo, .frf, .zip, .odx, .sgm, .bin, .sox, .stt, .frf-f, .iso, .zzz, .xsl, .txt.',
+        help='Required. One or more input files: .sgo, .frf, .frf-f, .zip, .tar, .tgz, .tar.gz, .7z, .rar, .odx, .odx-f, .sgm, .mot, .s19, .srec, .bin, .sox, .stt, .iso, .zzz, .xsl, .txt.',
     )
     optional = parser.add_argument_group('optional arguments')
     optional.add_argument(

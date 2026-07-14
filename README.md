@@ -4,7 +4,7 @@
 
 一个基于 Python/uv 的汽车 ECU 固件容器提取与分析工具。
 
-该工具的主要作用是将不同类型的汽车 ECU 固件进行解密/解码，并转换为统一的分段 binary 形式，便于逆向分析、二进制比对和后续研究。
+该工具的主要作用是将不同类型的汽车 ECU 固件进行解密/解码，并转换为统一的分段 binary 形式，便于逆向分析、二进制比对和后续研究。文件类型会优先结合文件头内容识别，再回退到文件后缀。
 
 
 ## 支持格式与处理方式
@@ -12,11 +12,12 @@
 | 固件/容器类型 | 处理方式 |
 | --- | --- |
 | `.sgo` | 解析 VAG/Bosch SGO 元数据和烧写块；按地址提取 block，自动尝试 BCB Type1 解码。 |
-| `.sgm` | 解析 XML/MIME 结构，读取 `DATENBLOCK` 的地址、大小和 base64 数据，去除 MIME 头并解码。 |
-| `.odx` | 解析 ODX XML，查找 `<FLASHDATA><DATA>` 中的十六进制字符串，默认跳过小于 `0x100` 字节的小 DATA 项，并将其余内容转换为 binary。 |
-| `.frf` | 使用 `data/frf.key` 解密 FRF；校验解密结果为 ZIP；展开 ZIP 成员；如果内部包含 ODX/SGM，则继续执行对应解析流程。 |
-| `.zip` | 展开 ZIP 成员；如果内部包含 `.odx` 或 `.sgm`，则继续转换为对应的分段 binary。 |
-| `.bin`、`.sox`、`.stt`、`.frf-f`、`.iso`、`.zzz`、`.xsl`、`.txt` | 不做处理，直接复制 |
+| `.sgm` | 解析 XML/MIME 结构，读取 `DATENBLOCK` 的地址、大小和 base64 数据，去除 MIME 头并解码；多块时生成合并镜像，单块时只保留分段 binary。 |
+| `.odx` / `.odx-f` | 解析 ODX XML，查找 `<FLASHDATA><DATA>` 中的十六进制字符串，默认跳过小于 `0x100` 字节的小 DATA 项，并将其余内容转换为 binary。 |
+| `.frf` / `.frf-f` | 使用 `data/frf.key` 解密 FRF；校验解密结果为 ZIP；展开 ZIP 成员；如果内部包含 ODX/SGM，则继续执行对应解析流程。 |
+| `.zip`、`.tar`、`.tgz`、`.tar.gz`、`.7z`、`.rar` | 展开压缩包成员；如果内部包含 `.odx`、`.odx-f` 或 `.sgm`，则继续转换为对应的分段 binary。`.7z` / `.rar` 需要系统安装 `7z`、`7zz` 或 `7za` 命令。 |
+| `.mot`、`.s19`、`.srec` | 解析 Motorola S-record 文本记录，校验 count/checksum，按地址转换为分段 binary；多段时生成合并镜像。 |
+| `.bin`、`.sox`、`.stt`、`.iso`、`.zzz`、`.xsl`、`.txt` | 不做处理，直接复制。 |
 
 ## 环境要求
 
@@ -91,7 +92,7 @@ extracted/<输入文件名>/
 - `manifest.csv`：批量提取状态清单
 - `source.sgm`、`source.odx` 等：复制出的原始容器文件
 - `sgm_0xSTART-0xEND_0xSIZE.bin`：SGM 解码分段
-- `combined_0xSTART-0xEND.bin`：覆盖 START-END 地址范围的合并二进制镜像，空洞使用 `0xFF`
+- `combined_0xSTART-0xEND.bin`：多块固件的合并二进制镜像，覆盖 START-END 地址范围，空洞使用 `0xFF`；只有一个块时不会生成。
 - `odx_data_NN_0xSIZE.bin`：ODX 十六进制数据转换出的二进制文件
 - `decrypted.zip`：FRF 解密后的 ZIP 容器
 
@@ -107,6 +108,7 @@ extracted/<输入文件名>/
 - `src/sgo_extract.py`：SGO 提取模块，由 `main.py` 调用
 - `src/inspect_vag_firmware.py`：固件检查辅助脚本
 - `data/frf.key`：FRF 解密 key
+- `test_firm/`：典型测试固件样本目录，用于回归测试不同格式和文件头识别
 
 ## 外部参考数据
 

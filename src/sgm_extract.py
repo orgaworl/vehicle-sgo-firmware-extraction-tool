@@ -63,7 +63,7 @@ def extract_sgm_blocks(sgm_path: Path, outdir: Path) -> list[Row]:
         })
         blocks.append((start, actual_end, declared_end, data, name, target.name))
 
-    if blocks:
+    if len(blocks) > 1:
         base = min(start for start, _, _, _, _, _ in blocks)
         top = max(actual_end for _, actual_end, _, _, _, _ in blocks)
         combined = bytearray(b'\xFF' * (top - base + 1))

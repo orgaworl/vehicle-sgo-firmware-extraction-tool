@@ -15,6 +15,7 @@ downloads/
 eggs/
 firmware/
 extracted/
+TODO.md
 
 .eggs/
 lib/

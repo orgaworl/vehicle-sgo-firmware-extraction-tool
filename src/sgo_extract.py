@@ -346,7 +346,7 @@ def combine(blocks: list[Block]) -> tuple[int, int, bytes, list[str]]:
     return base, top, bytes(image), warnings
 
 
-def write_summary(path: Path, src: Path, src_size: int, outdir: Path, blocks: list[Block], combined: str, base: int, top: int, warnings: list[str]) -> None:
+def write_summary(path: Path, src: Path, src_size: int, outdir: Path, blocks: list[Block], combined: str | None, base: int, top: int, warnings: list[str]) -> None:
     block_bytes = sum(min(len(b.data), b.block_size) for b in blocks)
     image_size = top - base + 1
     lines = [
@@ -356,11 +356,11 @@ def write_summary(path: Path, src: Path, src_size: int, outdir: Path, blocks: li
         f"Input size: {src_size} bytes (0x{src_size:X})",
         f"Output directory: {outdir}",
         f"Block count: {len(blocks)}",
-        f"Combined firmware: {combined}",
+        f"Combined firmware: {combined or 'not generated for single-block input'}",
         f"Combined min/max address: 0x{base:X}-0x{top:X}",
         f"Combined size: {image_size} bytes (0x{image_size:X})",
         f"Written block bytes in combined image: {block_bytes} bytes (0x{block_bytes:X})",
-        f"Gap/fill byte: 0xFF",
+        f"Gap/fill byte: 0xFF" if combined else "Gap/fill byte: not used",
         "",
     ]
     if warnings:
@@ -404,12 +404,12 @@ def extract(path: Path, outdir: Path | None, payload_mode: str, bcb_keys: tuple[
         (outdir / block.file_name).write_bytes(block.data)
 
     base, top, image, warnings = combine(blocks)
-    if len(blocks) == 1 and blocks[0].mode == "rawobj":
-        combined_name = f"rawobj_combined_0x{base:08X}-0x{top:08X}.bin"
-        warnings.append("rawobj output has unresolved flash addresses; combined file is a convenience copy, not a flash-addressed image")
-    else:
+    combined_name: str | None = None
+    if len(blocks) > 1:
         combined_name = f"combined_0x{base:08X}-0x{top:08X}.bin"
-    (outdir / combined_name).write_bytes(image)
+        (outdir / combined_name).write_bytes(image)
+    elif blocks[0].mode == "rawobj":
+        warnings.append("rawobj output has unresolved flash addresses; combined file is not generated for single-block input")
 
     summary_name = "summary.txt"
     write_summary(outdir / summary_name, path, src_size, outdir, blocks, combined_name, base, top, warnings)
