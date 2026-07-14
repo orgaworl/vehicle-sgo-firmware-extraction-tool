@@ -17,6 +17,7 @@
 | `.frf` / `.frf-f` | 使用 `data/frf.key` 解密 FRF；校验解密结果为 ZIP；展开 ZIP 成员；如果内部包含 ODX/SGM，则继续执行对应解析流程。 |
 | `.zip`、`.tar`、`.tgz`、`.tar.gz`、`.7z`、`.rar` | 展开压缩包成员；如果内部包含 `.odx`、`.odx-f` 或 `.sgm`，则继续转换为对应的分段 binary。`.7z` / `.rar` 需要系统安装 `7z`、`7zz` 或 `7za` 命令。 |
 | `.mot`、`.s19`、`.srec` | 解析 Motorola S-record 文本记录，校验 count/checksum，按地址转换为分段 binary；多段时生成合并镜像。 |
+| `.hex`、`.ihex` | 解析 Intel HEX 文本记录，支持 Extended Segment / Linear Address，校验 checksum，按地址转换为分段 binary。 |
 | `.bin`、`.sox`、`.stt`、`.iso`、`.zzz`、`.xsl`、`.txt` | 不做处理，直接复制。 |
 
 ## 环境要求
@@ -109,6 +110,7 @@ extracted/<输入文件名>/
 - `src/inspect_vag_firmware.py`：固件检查辅助脚本
 - `data/frf.key`：FRF 解密 key
 - `test_firm/`：典型测试固件样本目录，用于回归测试不同格式和文件头识别
+- `test_firmware/`：外部提供的 HEX/S19 测试样本目录
 
 ## 外部参考数据
 

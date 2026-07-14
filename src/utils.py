@@ -67,7 +67,7 @@ def first_tag_text(text_value: str, tag: str) -> str:
     match = re.search(rf'<{tag}[^>]*>(.*?)</{tag}>', text_value, re.S | re.I)
     return match.group(1).strip() if match else ''
 
-SUPPORTED_SUFFIXES = {'.sgo', '.sgm', '.odx', '.odx-f', '.frf', '.frf-f', '.zip', '.tar', '.tgz', '.tar.gz', '.tbz', '.tbz2', '.tar.bz2', '.txz', '.tar.xz', '.7z', '.rar', '.mot', '.s19', '.srec', '.bin', '.sox', '.stt', '.iso', '.zzz', '.xsl', '.txt'}
+SUPPORTED_SUFFIXES = {'.sgo', '.sgm', '.odx', '.odx-f', '.frf', '.frf-f', '.zip', '.tar', '.tgz', '.tar.gz', '.tbz', '.tbz2', '.tar.bz2', '.txz', '.tar.xz', '.7z', '.rar', '.mot', '.s19', '.srec', '.hex', '.ihex', '.bin', '.sox', '.stt', '.iso', '.zzz', '.xsl', '.txt'}
 RAW_SUFFIXES = {'.bin', '.sox', '.stt', '.iso', '.zzz', '.xsl', '.txt'}
 
 
@@ -130,6 +130,30 @@ def decrypt_frf_prefix(encrypted_data: bytes, key_material: bytes) -> bytes:
     return bytes(output)
 
 
+
+
+def looks_like_ihex(text: str) -> bool:
+    records = 0
+    for line in text.splitlines()[:20]:
+        line = line.strip()
+        if not line:
+            continue
+        if not line.startswith(':'):
+            return False
+        try:
+            raw = bytes.fromhex(line[1:])
+        except ValueError:
+            return False
+        if len(raw) < 5:
+            return False
+        count = raw[0]
+        if len(raw) != count + 5:
+            return False
+        if (sum(raw) & 0xFF) != 0:
+            return False
+        records += 1
+    return records > 0
+
 def detect_firmware_type(path: Path, frf_key: Path | None = None) -> str:
     suffix = suffix_type_hint(path)
     head = path.read_bytes()[:65536]
@@ -151,7 +175,10 @@ def detect_firmware_type(path: Path, frf_key: Path | None = None) -> str:
         return '.sgm'
     if '<flashdata' in text_head or '<odx' in text_head or '<data-format' in text_head:
         return '.odx'
-    if looks_like_srecord(stripped[:65536].decode('ascii', errors='ignore')):
+    ascii_head = stripped[:65536].decode('ascii', errors='ignore')
+    if looks_like_ihex(ascii_head):
+        return '.hex'
+    if looks_like_srecord(ascii_head):
         return '.mot'
 
     if frf_key and frf_key.exists() and head:

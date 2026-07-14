@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / 'src'))
 
 from frf_extract import extract_frf
+from hex_extract import extract_hex
 from mot_extract import extract_mot
 from odx_extract import extract_odx
 from raw_extract import COPY_SUFFIXES, extract_raw
@@ -46,6 +47,9 @@ def extract_one(path: Path, outdir: Path | None, frf_key: Path, payload_mode: st
         return outdir
     if detected_type == '.mot':
         extract_mot(path, outdir)
+        return outdir
+    if detected_type == '.hex':
+        extract_hex(path, outdir)
         return outdir
     if detected_type == '.odx':
         extract_odx(path, outdir, odx_min_data_size)
@@ -113,6 +117,7 @@ def main() -> None:
   .zip/.tar/.7z/.rar    Unpack archive contents, then process nested ODX/SGM.
   .odx/.odx-f           Extract FLASHDATA <DATA> hex payloads to .bin; small DATA entries are skipped by default.
   .mot/.s19/.srec        Convert Motorola S-record text to segmented binary.
+  .hex/.ihex             Convert Intel HEX text to segmented binary.
   .sgm                  Decode DATENBLOCK base64 segments and build combined image.
   .bin/.sox/.stt/...    Copy raw artifact to the output directory.
 
@@ -137,7 +142,7 @@ Examples:
         nargs='+',
         type=Path,
         metavar='FILE',
-        help='Required. One or more input files: .sgo, .frf, .frf-f, .zip, .tar, .tgz, .tar.gz, .7z, .rar, .odx, .odx-f, .sgm, .mot, .s19, .srec, .bin, .sox, .stt, .iso, .zzz, .xsl, .txt.',
+        help='Required. One or more input files: .sgo, .frf, .frf-f, .zip, .tar, .tgz, .tar.gz, .7z, .rar, .odx, .odx-f, .sgm, .mot, .s19, .srec, .hex, .ihex, .bin, .sox, .stt, .iso, .zzz, .xsl, .txt.',
     )
     optional = parser.add_argument_group('optional arguments')
     optional.add_argument(

@@ -14,6 +14,7 @@ The main purpose of this tool is to decrypt/decode different automotive ECU firm
 | `.frf` / `.frf-f` | Decrypts FRF with `data/frf.key`; verifies the decrypted result as ZIP; extracts ZIP members; if nested ODX/SGM files exist, continues with the corresponding parsing flow. |
 | `.zip`, `.tar`, `.tgz`, `.tar.gz`, `.7z`, `.rar` | Extracts archive members; if nested `.odx`, `.odx-f`, or `.sgm` files exist, continues converting them into segmented binary output. `.7z` / `.rar` require a system `7z`, `7zz`, or `7za` command. |
 | `.mot`, `.s19`, `.srec` | Parses Motorola S-record text records, validates count/checksum fields, and converts address-based data to segmented binary; multi-segment inputs get a combined image. |
+| `.hex`, `.ihex` | Parses Intel HEX text records, checks checksums, and converts data records into segmented binary files. |
 | `.bin`, `.sox`, `.stt`, `.iso`, `.zzz`, `.xsl`, `.txt` | No decoding is performed; files are copied directly. |
 
 ## Requirements
@@ -104,6 +105,7 @@ Common output names:
 - `src/inspect_vag_firmware.py`: firmware inspection helper
 - `data/frf.key`: FRF decryption key
 - `test_firm/`: typical firmware samples for regression testing across formats and header-based detection
+- `test_firmware/`: externally provided HEX/S19 test samples
 
 ## External Reference Data
 
