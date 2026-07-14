@@ -10,7 +10,7 @@ The main purpose of this tool is to decrypt/decode different automotive ECU firm
 | --- | --- |
 | `.sgo` | Parses VAG/Bosch SGO metadata and flash blocks; extracts blocks by address; automatically tries BCB Type1 decoding. |
 | `.sgm` | Parses XML/MIME structure; reads `DATENBLOCK` address, size, and base64 data; removes MIME headers and decodes the payload. |
-| `.odx` | Parses ODX XML; finds hexadecimal strings in `<FLASHDATA><DATA>` and converts them to binary. |
+| `.odx` | Parses ODX XML; finds hexadecimal strings in `<FLASHDATA><DATA>`; skips DATA entries smaller than `0x100` bytes by default and converts the remaining payloads to binary. |
 | `.frf` | Decrypts FRF with `data/frf.key`; verifies the decrypted result as ZIP; extracts ZIP members; if nested ODX/SGM files exist, continues with the corresponding parsing flow. |
 | `.zip` | Extracts ZIP members; if nested `.odx` or `.sgm` files exist, continues converting them into segmented binary output. |
 | `.bin`, `.sox`, `.stt`, `.frf-f`, `.iso`, `.zzz`, `.xsl`, `.txt` | No decoding is performed; files are copied directly. |
@@ -38,6 +38,7 @@ The repository includes `data/frf.key`, which is used for `.frf` container decry
 uv run .\main.py firmware\VW\example.sgo
 uv run .\main.py firmware\VW\example.sgm
 uv run .\main.py firmware\AUDI\example.odx -o extracted\audi_odx
+uv run .\main.py firmware\AUDI\example.odx --odx-min-data-size 0x10
 uv run .\main.py firmware\BENTLEY\a.frf firmware\VW\b.sgm --batch-out extracted\batch
 ```
 
@@ -108,7 +109,7 @@ This project uses `data/frf.key` from the [`VW_Flash_ref`](https://github.com/br
 
 ## Notes and Limitations
 
-- ODX `<DATA>` extraction only converts hexadecimal strings into raw bytes. If the payload still contains ECU-family-specific encryption or compression, additional decryption/decompression is required.
+- ODX `<DATA>` extraction skips entries smaller than `0x100` bytes by default to avoid exporting tiny flow-control markers such as `0x1`; use `--odx-min-data-size` to adjust the threshold. If the payload still contains ECU-family-specific encryption or compression, additional decryption/decompression is required.
 - SGM extraction decodes base64 `DATENBLOCK` payloads and combines segments according to declared start addresses.
 - SGO extraction supports known VAG/Bosch metadata structures and BCB Type1 decoding keys. Unsupported SGO variants may only produce diagnostic/raw extraction output.
 - Combined images are analysis artifacts and are not guaranteed to be directly flashable.

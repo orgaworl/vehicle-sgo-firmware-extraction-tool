@@ -13,7 +13,7 @@
 | --- | --- |
 | `.sgo` | 解析 VAG/Bosch SGO 元数据和烧写块；按地址提取 block，自动尝试 BCB Type1 解码。 |
 | `.sgm` | 解析 XML/MIME 结构，读取 `DATENBLOCK` 的地址、大小和 base64 数据，去除 MIME 头并解码。 |
-| `.odx` | 解析 ODX XML，查找 `<FLASHDATA><DATA>`中的十六进制字符串，转换为 binary 。 |
+| `.odx` | 解析 ODX XML，查找 `<FLASHDATA><DATA>` 中的十六进制字符串，默认跳过小于 `0x100` 字节的小 DATA 项，并将其余内容转换为 binary。 |
 | `.frf` | 使用 `data/frf.key` 解密 FRF；校验解密结果为 ZIP；展开 ZIP 成员；如果内部包含 ODX/SGM，则继续执行对应解析流程。 |
 | `.zip` | 展开 ZIP 成员；如果内部包含 `.odx` 或 `.sgm`，则继续转换为对应的分段 binary。 |
 | `.bin`、`.sox`、`.stt`、`.frf-f`、`.iso`、`.zzz`、`.xsl`、`.txt` | 不做处理，直接复制 |
@@ -42,6 +42,7 @@ uv sync
 uv run .\main.py firmware\VW\example.sgo
 uv run .\main.py firmware\VW\example.sgm
 uv run .\main.py firmware\AUDI\example.odx -o extracted\audi_odx
+uv run .\main.py firmware\AUDI\example.odx --odx-min-data-size 0x10
 uv run .\main.py firmware\BENTLEY\a.frf firmware\VW\b.sgm --batch-out extracted\batch
 ```
 
@@ -113,7 +114,7 @@ extracted/<输入文件名>/
 
 ## 注意事项与限制
 
-- ODX `<DATA>` 提取只是把十六进制字符串转换为原始字节。如果 payload 还包含 ECU 家族相关的加密或压缩，仍需要额外解密/解压。
+- ODX `<DATA>` 默认跳过小于 `0x100` 字节的小数据项，避免导出大量 `0x1` 这类流程标记；可用 `--odx-min-data-size` 调整阈值。ODX payload 如果还包含 ECU 家族相关的加密或压缩，仍需要额外解密/解压。
 - SGM 提取会解码 base64 `DATENBLOCK`，并根据声明的起始地址合并分段。
 - SGO 提取支持已知 VAG/Bosch 元数据结构和 BCB Type1 解码 key；不支持的 SGO 变体可能只能得到诊断/原始提取结果。
 - 合并镜像主要用于分析，不保证可以直接刷写。

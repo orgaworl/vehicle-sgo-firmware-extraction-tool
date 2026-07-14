@@ -22,9 +22,9 @@ def extract_zip_bytes(data: bytes, outdir: Path, prefix: str = '') -> list[Row]:
     return rows
 
 
-def extract_zip(path: Path, outdir: Path) -> list[Row]:
+def extract_zip(path: Path, outdir: Path, odx_min_data_size: int = 0x100) -> list[Row]:
     rows = extract_zip_bytes(path.read_bytes(), outdir)
-    rows.extend(process_extracted_odx_files(outdir))
+    rows.extend(process_extracted_odx_files(outdir, odx_min_data_size))
     rows.extend(process_extracted_sgm_files(outdir))
     write_summary(outdir, path, 'zip', rows)
     return rows

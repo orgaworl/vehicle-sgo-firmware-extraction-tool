@@ -7,7 +7,7 @@ from pathlib import Path
 from utils import Row, child_text, clean_hex_text, find_child, local_name, source_copy_name, write_summary
 
 
-def extract_odx_hex_data(odx_path: Path, outdir: Path) -> list[Row]:
+def extract_odx_hex_data(odx_path: Path, outdir: Path, min_data_size: int = 0x100) -> list[Row]:
     rows: list[Row] = []
     try:
         root = ET.parse(odx_path).getroot()
@@ -35,6 +35,14 @@ def extract_odx_hex_data(odx_path: Path, outdir: Path) -> list[Row]:
         flash_id = flashdata.attrib.get('ID', f'FLASHDATA_{index}')
         short_name = child_text(flashdata, 'SHORT-NAME') or f'FD_{index}'
         method = child_text(flashdata, 'ENCRYPT-COMPRESS-METHOD') or 'unknown'
+        if len(payload) < min_data_size:
+            rows.append({
+                'name': '',
+                'size': str(len(payload)),
+                'note': f'ODX FLASHDATA #{index} skipped: size 0x{len(payload):X} below min_data_size 0x{min_data_size:X}',
+            })
+            continue
+
         output_name = f'odx_data_{index:02d}_0x{len(payload):X}.bin'
         target = outdir / output_name
         target.write_bytes(payload)
@@ -46,17 +54,17 @@ def extract_odx_hex_data(odx_path: Path, outdir: Path) -> list[Row]:
     return rows
 
 
-def process_extracted_odx_files(outdir: Path) -> list[Row]:
+def process_extracted_odx_files(outdir: Path, min_data_size: int = 0x100) -> list[Row]:
     rows: list[Row] = []
     for odx_path in sorted(outdir.glob('*.odx')):
-        rows.extend(extract_odx_hex_data(odx_path, outdir))
+        rows.extend(extract_odx_hex_data(odx_path, outdir, min_data_size))
     return rows
 
 
-def extract_odx(path: Path, outdir: Path) -> list[Row]:
+def extract_odx(path: Path, outdir: Path, min_data_size: int = 0x100) -> list[Row]:
     target = outdir / source_copy_name(path.suffix)
     shutil.copy2(path, target)
     rows = [{'name': target.name, 'size': str(target.stat().st_size), 'note': 'copied ODX XML flash container'}]
-    rows.extend(extract_odx_hex_data(target, outdir))
+    rows.extend(extract_odx_hex_data(target, outdir, min_data_size))
     write_summary(outdir, path, 'odx', rows)
     return rows

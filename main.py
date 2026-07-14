@@ -30,7 +30,7 @@ from utils import safe
 from zip_extract import extract_zip
 
 
-def extract_one(path: Path, outdir: Path | None, frf_key: Path, payload_mode: str, bcb_keys: tuple[bytes, ...]) -> Path:
+def extract_one(path: Path, outdir: Path | None, frf_key: Path, payload_mode: str, bcb_keys: tuple[bytes, ...], odx_min_data_size: int) -> Path:
     suffix = path.suffix.lower()
     outdir = outdir or Path('extracted') / safe(path.stem)
     outdir.mkdir(parents=True, exist_ok=True)
@@ -38,13 +38,13 @@ def extract_one(path: Path, outdir: Path | None, frf_key: Path, payload_mode: st
     if suffix == '.sgo':
         return extract_sgo(path, outdir, payload_mode, bcb_keys)
     if suffix == '.frf':
-        extract_frf(path, outdir, frf_key)
+        extract_frf(path, outdir, frf_key, odx_min_data_size)
         return outdir
     if suffix == '.zip':
-        extract_zip(path, outdir)
+        extract_zip(path, outdir, odx_min_data_size)
         return outdir
     if suffix == '.odx':
-        extract_odx(path, outdir)
+        extract_odx(path, outdir, odx_min_data_size)
         return outdir
     if suffix == '.sgm':
         extract_sgm(path, outdir)
@@ -55,13 +55,13 @@ def extract_one(path: Path, outdir: Path | None, frf_key: Path, payload_mode: st
     raise ValueError(f'unsupported suffix {path.suffix}')
 
 
-def batch_extract(files: list[Path], out_root: Path, frf_key: Path, payload_mode: str, bcb_keys: tuple[bytes, ...]) -> Path:
+def batch_extract(files: list[Path], out_root: Path, frf_key: Path, payload_mode: str, bcb_keys: tuple[bytes, ...], odx_min_data_size: int) -> Path:
     out_root.mkdir(parents=True, exist_ok=True)
     rows = []
     for path in files:
         item_out = out_root / safe(path.stem)
         try:
-            result = extract_one(path, item_out, frf_key, payload_mode, bcb_keys)
+            result = extract_one(path, item_out, frf_key, payload_mode, bcb_keys, odx_min_data_size)
             status = 'ok'
             message = str(result)
             output_count = len([p for p in result.iterdir() if p.is_file()])
@@ -106,7 +106,7 @@ def main() -> None:
   .sgo                  Split SGO into flash blocks and build a combined image.
   .frf                  Decrypt VAG FRF, unpack ZIP contents, then process nested ODX/SGM.
   .zip                  Unpack ZIP contents, then process nested ODX/SGM.
-  .odx                  Extract every FLASHDATA <DATA> hex payload to .bin.
+  .odx                  Extract FLASHDATA <DATA> hex payloads to .bin; small DATA entries are skipped by default.
   .sgm                  Decode DATENBLOCK base64 segments and build combined image.
   .bin/.sox/.stt/...    Copy raw artifact to the output directory.
 
@@ -155,6 +155,13 @@ Examples:
         help='Optional. FRF decryption key file. Default: data/frf.key. Only required for .frf extraction.',
     )
     optional.add_argument(
+        '--odx-min-data-size',
+        type=lambda value: int(value, 0),
+        default=0x100,
+        metavar='N',
+        help='Optional. ODX only. Skip FLASHDATA <DATA> payloads smaller than N bytes. Accepts decimal or hex. Default: 0x100.',
+    )
+    optional.add_argument(
         '--payload-mode',
         choices=('auto', 'decoded', 'encoded'),
         default='auto',
@@ -170,9 +177,9 @@ Examples:
     args = parser.parse_args()
     bcb_keys = tuple(item.encode('latin1') for item in args.bcb_key.split(',') if item)
     if len(args.files) > 1 or args.batch_out:
-        out = batch_extract(args.files, args.batch_out or Path('extracted'), args.frf_key, args.payload_mode, bcb_keys)
+        out = batch_extract(args.files, args.batch_out or Path('extracted'), args.frf_key, args.payload_mode, bcb_keys, args.odx_min_data_size)
     else:
-        out = extract_one(args.files[0], args.outdir, args.frf_key, args.payload_mode, bcb_keys)
+        out = extract_one(args.files[0], args.outdir, args.frf_key, args.payload_mode, bcb_keys, args.odx_min_data_size)
     print(f'Extracted to: {out}')
 
 
