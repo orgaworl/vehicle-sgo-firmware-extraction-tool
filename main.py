@@ -12,11 +12,13 @@ Shared helpers live in utils.py.
 """
 from __future__ import annotations
 
-import argparse
 import csv
+import logging
 import sys
 from collections import Counter
 from pathlib import Path
+
+import click
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / 'src'))
@@ -30,6 +32,74 @@ from sgm_extract import extract_sgm
 from sgo_extract import DEFAULT_BCB_TYPE1_KEYS, extract as extract_sgo
 from utils import detect_firmware_type, safe
 from zip_extract import ARCHIVE_SUFFIXES, extract_zip
+
+LOG = logging.getLogger('firmware_extract')
+
+
+class ColorFormatter(logging.Formatter):
+    COLORS = {
+        logging.DEBUG: '\033[37m',
+        logging.INFO: '\033[37m',
+        logging.WARNING: '\033[33m',
+        logging.ERROR: '\033[31m',
+        logging.CRITICAL: '\033[31m',
+    }
+    RESET = '\033[0m'
+
+    def format(self, record: logging.LogRecord) -> str:
+        message = super().format(record)
+        color = self.COLORS.get(record.levelno, self.COLORS[logging.INFO])
+        return f'{color}{message}{self.RESET}'
+
+
+def setup_logging(verbose: bool = False) -> None:
+    handler = logging.StreamHandler()
+    handler.setFormatter(ColorFormatter('%(levelname)s: %(message)s'))
+    root_logger = logging.getLogger()
+    root_logger.handlers.clear()
+    root_logger.addHandler(handler)
+    root_logger.setLevel(logging.DEBUG if verbose else logging.INFO)
+
+
+def write_batch_reports(out_root: Path, rows: list[dict[str, object]], total: int, interrupted: bool = False) -> None:
+    if not rows:
+        return
+
+    manifest = out_root / 'manifest.csv'
+    with manifest.open('w', newline='', encoding='utf-8-sig') as handle:
+        writer = csv.DictWriter(handle, fieldnames=list(rows[0].keys()))
+        writer.writeheader()
+        writer.writerows(rows)
+
+    lines = [
+        'Firmware extraction batch',
+        '=========================',
+        f'Total files: {total}',
+        f'Processed files: {len(rows)}',
+        f'OK: {sum(row["status"] == "ok" for row in rows)}',
+        f'Fail: {sum(row["status"] != "ok" for row in rows)}',
+        f'Interrupted: {"yes" if interrupted else "no"}',
+        f'Manifest: {manifest.name}',
+        '',
+        'By suffix:',
+    ]
+    suffix_counts = Counter((row['detected_type'], row['status']) for row in rows)
+    for (suffix, status), count in sorted(suffix_counts.items()):
+        lines.append(f'- {suffix} {status}: {count}')
+    (out_root / 'summary.txt').write_text('\n'.join(lines) + '\n', encoding='utf-8')
+
+
+def log_summary(total: int, processed: int, ok: int, failed: int, out: Path | None, interrupted: bool = False) -> None:
+    level = logging.WARNING if interrupted else logging.INFO
+    LOG.log(
+        level,
+        'Summary: total=%s processed=%s ok=%s fail=%s output=%s',
+        total,
+        processed,
+        ok,
+        failed,
+        out or '-',
+    )
 
 
 def extract_one(path: Path, outdir: Path | None, frf_key: Path, payload_mode: str, bcb_keys: tuple[bytes, ...], odx_min_data_size: int) -> Path:
@@ -66,52 +136,41 @@ def extract_one(path: Path, outdir: Path | None, frf_key: Path, payload_mode: st
 def batch_extract(files: list[Path], out_root: Path, frf_key: Path, payload_mode: str, bcb_keys: tuple[bytes, ...], odx_min_data_size: int) -> Path:
     out_root.mkdir(parents=True, exist_ok=True)
     rows = []
-    for path in files:
-        item_out = out_root / safe(path.stem)
-        try:
-            result = extract_one(path, item_out, frf_key, payload_mode, bcb_keys, odx_min_data_size)
-            status = 'ok'
-            message = str(result)
-            output_count = len([p for p in result.iterdir() if p.is_file()])
-        except Exception as exc:
-            status = 'fail'
-            message = str(exc)
-            output_count = 0
-        rows.append({
-            'file': str(path),
-            'suffix': path.suffix.lower(),
-            'detected_type': detect_firmware_type(path, frf_key),
-            'size': path.stat().st_size,
-            'status': status,
-            'outputs': output_count,
-            'message': message,
-        })
+    try:
+        for index, path in enumerate(files, start=1):
+            item_out = out_root / safe(path.stem)
+            LOG.info('[%s/%s] Extracting %s', index, len(files), path)
+            try:
+                detected_type = detect_firmware_type(path, frf_key)
+                result = extract_one(path, item_out, frf_key, payload_mode, bcb_keys, odx_min_data_size)
+                status = 'ok'
+                message = str(result)
+                output_count = len([p for p in result.iterdir() if p.is_file()])
+                LOG.info('Extracted to: %s', result)
+            except Exception as exc:
+                detected_type = detect_firmware_type(path, frf_key)
+                status = 'fail'
+                message = str(exc)
+                output_count = 0
+                LOG.error('Failed to extract %s: %s', path, exc)
+            rows.append({
+                'file': str(path),
+                'suffix': path.suffix.lower(),
+                'detected_type': detected_type,
+                'size': path.stat().st_size,
+                'status': status,
+                'outputs': output_count,
+                'message': message,
+            })
+    except KeyboardInterrupt:
+        write_batch_reports(out_root, rows, len(files), interrupted=True)
+        raise
 
-    manifest = out_root / 'manifest.csv'
-    with manifest.open('w', newline='', encoding='utf-8-sig') as handle:
-        writer = csv.DictWriter(handle, fieldnames=list(rows[0].keys()))
-        writer.writeheader()
-        writer.writerows(rows)
-
-    lines = [
-        'Firmware extraction batch',
-        '=========================',
-        f'Tested files: {len(rows)}',
-        f'OK: {sum(row["status"] == "ok" for row in rows)}',
-        f'Fail: {sum(row["status"] != "ok" for row in rows)}',
-        f'Manifest: {manifest.name}',
-        '',
-        'By suffix:',
-    ]
-    suffix_counts = Counter((row['detected_type'], row['status']) for row in rows)
-    for (suffix, status), count in sorted(suffix_counts.items()):
-        lines.append(f'- {suffix} {status}: {count}')
-    (out_root / 'summary.txt').write_text('\n'.join(lines) + '\n', encoding='utf-8')
+    write_batch_reports(out_root, rows, len(files), interrupted=False)
     return out_root
 
 
-def main() -> None:
-    epilog = r"""Supported input types:
+EPILOG = "\b\n" + r"""Supported input types:
   .sgo                  Split SGO into flash blocks and build a combined image.
   .frf                  Decrypt VAG FRF, unpack ZIP contents, then process nested ODX/SGM.
   .zip/.tar/.7z/.rar    Unpack archive contents, then process nested ODX/SGM.
@@ -121,77 +180,73 @@ def main() -> None:
   .sgm                  Decode DATENBLOCK base64 segments and build combined image.
   .bin/.sox/.stt/...    Copy raw artifact to the output directory.
 
-Examples:
+""" + "\b\n" + r"""Examples:
   uv run python .\main.py firmware\VW\example.sgo
   uv run python .\main.py firmware\VW\example.sgm
   uv run python .\main.py firmware\AUDI\example.odx -o extracted\audi_odx
   uv run python .\main.py firmware\BENTLEY\a.frf firmware\VW\b.sgm --batch-out extracted\batch
 """
-    parser = argparse.ArgumentParser(
-        prog='firmware-extract',
-        description=(
-            'Extract vehicle ECU firmware containers/artifacts. Supports SGO, FRF, ZIP, ODX, SGM, '
-            'and raw firmware-like files.'
-        ),
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog=epilog,
-    )
-    required = parser.add_argument_group('required arguments')
-    required.add_argument(
-        'files',
-        nargs='+',
-        type=Path,
-        metavar='FILE',
-        help='Required. One or more input files: .sgo, .frf, .frf-f, .zip, .tar, .tgz, .tar.gz, .7z, .rar, .odx, .odx-f, .sgm, .mot, .s19, .srec, .hex, .ihex, .bin, .sox, .stt, .iso, .zzz, .xsl, .txt.',
-    )
-    optional = parser.add_argument_group('optional arguments')
-    optional.add_argument(
-        '-o',
-        '--outdir',
-        type=Path,
-        metavar='DIR',
-        help='Optional. Output directory for single-file extraction. Default: extracted/<input_stem>. Ignored in batch mode.',
-    )
-    optional.add_argument(
-        '--batch-out',
-        type=Path,
-        metavar='DIR',
-        help='Optional. Batch output root. Default when multiple files are provided: extracted. Each file writes to DIR/<input_stem>.',
-    )
-    optional.add_argument(
-        '--frf-key',
-        type=Path,
-        default=Path('data/frf.key'),
-        metavar='FILE',
-        help='Optional. FRF decryption key file. Default: data/frf.key. Only required for .frf extraction.',
-    )
-    optional.add_argument(
-        '--odx-min-data-size',
-        type=lambda value: int(value, 0),
-        default=0x100,
-        metavar='N',
-        help='Optional. ODX only. Skip FLASHDATA <DATA> payloads smaller than N bytes. Accepts decimal or hex. Default: 0x100.',
-    )
-    optional.add_argument(
-        '--payload-mode',
-        choices=('auto', 'decoded', 'encoded'),
-        default='auto',
-        metavar='MODE',
-        help='Optional. SGO only. auto=decoded when possible else encoded; decoded=BCB-decoded bytes; encoded=stored payload after SGO inversion. Default: auto.',
-    )
-    optional.add_argument(
-        '--bcb-key',
-        default=','.join(key.decode('ascii') for key in DEFAULT_BCB_TYPE1_KEYS),
-        metavar='KEYS',
-        help='Optional. SGO only. Comma-separated BCB Type1 XOR keys to try in order. Default: built-in known VAG keys.',
-    )
-    args = parser.parse_args()
-    bcb_keys = tuple(item.encode('latin1') for item in args.bcb_key.split(',') if item)
-    if len(args.files) > 1 or args.batch_out:
-        out = batch_extract(args.files, args.batch_out or Path('extracted'), args.frf_key, args.payload_mode, bcb_keys, args.odx_min_data_size)
-    else:
-        out = extract_one(args.files[0], args.outdir, args.frf_key, args.payload_mode, bcb_keys, args.odx_min_data_size)
-    print(f'Extracted to: {out}')
+
+
+def parse_int(value: str) -> int:
+    try:
+        return int(value, 0)
+    except ValueError as exc:
+        raise click.BadParameter('must be a decimal or 0x-prefixed integer') from exc
+
+
+@click.command(
+    context_settings={'help_option_names': ['-h', '--help']},
+    epilog=EPILOG,
+)
+@click.argument('files', nargs=-1, required=True, type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option('-o', '--outdir', type=click.Path(file_okay=False, path_type=Path), help='Output directory for single-file extraction. Ignored in batch mode.')
+@click.option('--batch-out', type=click.Path(file_okay=False, path_type=Path), help='Batch output root. Default for multiple files: extracted.')
+@click.option('--frf-key', type=click.Path(dir_okay=False, path_type=Path), default=Path('data/frf.key'), show_default=True, help='FRF decryption key file.')
+@click.option('--odx-min-data-size', callback=lambda _ctx, _param, value: parse_int(value), default='0x100', show_default=True, metavar='N', help='ODX only. Skip FLASHDATA <DATA> payloads smaller than N bytes.')
+@click.option('--payload-mode', type=click.Choice(('auto', 'decoded', 'encoded')), default='auto', show_default=True, help='SGO payload mode.')
+@click.option('--bcb-key', default=','.join(key.decode('ascii') for key in DEFAULT_BCB_TYPE1_KEYS), show_default=True, help='Comma-separated BCB Type1 XOR keys to try in order.')
+@click.option('-v', '--verbose', is_flag=True, help='Enable debug logging.')
+def main(files: tuple[Path, ...], outdir: Path | None, batch_out: Path | None, frf_key: Path, odx_min_data_size: int, payload_mode: str, bcb_key: str, verbose: bool) -> None:
+    """Extract vehicle ECU firmware containers/artifacts."""
+    setup_logging(verbose)
+    bcb_keys = tuple(item.encode('latin1') for item in bcb_key.split(',') if item)
+    total = len(files)
+    out: Path | None = None
+    ok = 0
+    failed = 0
+
+    try:
+        if total > 1 or batch_out:
+            out = batch_extract(list(files), batch_out or Path('extracted'), frf_key, payload_mode, bcb_keys, odx_min_data_size)
+            manifest = out / 'manifest.csv'
+            if manifest.exists():
+                with manifest.open('r', newline='', encoding='utf-8-sig') as handle:
+                    rows = list(csv.DictReader(handle))
+                ok = sum(row['status'] == 'ok' for row in rows)
+                failed = sum(row['status'] != 'ok' for row in rows)
+            LOG.info('Extracted to: %s', out)
+            log_summary(total, ok + failed, ok, failed, out)
+        else:
+            LOG.info('Extracting %s', files[0])
+            out = extract_one(files[0], outdir, frf_key, payload_mode, bcb_keys, odx_min_data_size)
+            ok = 1
+            LOG.info('Extracted to: %s', out)
+            log_summary(total, 1, ok, failed, out)
+    except KeyboardInterrupt:
+        LOG.warning('Interrupted by user, stopping now.')
+        processed = ok + failed
+        if total > 1 or batch_out:
+            manifest = (batch_out or Path('extracted')) / 'manifest.csv'
+            if manifest.exists():
+                with manifest.open('r', newline='', encoding='utf-8-sig') as handle:
+                    rows = list(csv.DictReader(handle))
+                ok = sum(row['status'] == 'ok' for row in rows)
+                failed = sum(row['status'] != 'ok' for row in rows)
+                processed = ok + failed
+                out = manifest.parent
+        log_summary(total, processed, ok, failed, out, interrupted=True)
+        raise click.exceptions.Exit(130)
 
 
 if __name__ == '__main__':

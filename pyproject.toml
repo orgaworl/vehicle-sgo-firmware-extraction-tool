@@ -8,7 +8,9 @@ license = { file = "LICENSE" }
 authors = [
     { name = "orgaworl" }
 ]
-dependencies = []
+dependencies = [
+    "click>=8.0",
+]
 
 [project.scripts]
 firmware-extract = "main:main"
