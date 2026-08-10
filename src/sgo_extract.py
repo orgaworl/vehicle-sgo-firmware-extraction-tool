@@ -19,6 +19,8 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from segment_writer import AddressedData, write_image
+
 SGO_HEADER = b"SGML Object File"
 DEFAULT_BCB_TYPE1_KEYS = (b"GEHEIM", b"BiWbBuD101", b"CodeRobert", b"MILKYWAY")
 META_RE = re.compile(
@@ -394,22 +396,31 @@ def write_summary(path: Path, src: Path, src_size: int, outdir: Path, blocks: li
     path.write_text("\n".join(lines), encoding="utf-8")
 
 
-def extract(path: Path, outdir: Path | None, payload_mode: str, bcb_keys: tuple[bytes, ...]) -> Path:
+def extract(path: Path, outdir: Path | None, payload_mode: str, bcb_keys: tuple[bytes, ...], output_format: str = "bin") -> Path:
     src_size, blocks = parse(path, payload_mode, bcb_keys)
     outdir = outdir or Path("extracted") / safe(path.stem)
     outdir.mkdir(parents=True, exist_ok=True)
 
     for block in blocks:
         block.file_name = block_name(path.stem, block)
-        (outdir / block.file_name).write_bytes(block.data)
+        if output_format == "bin":
+            (outdir / block.file_name).write_bytes(block.data)
 
     base, top, image, warnings = combine(blocks)
     combined_name: str | None = None
-    if len(blocks) > 1:
-        combined_name = f"combined_0x{base:08X}-0x{top:08X}.bin"
-        (outdir / combined_name).write_bytes(image)
-    elif blocks[0].mode == "rawobj":
-        warnings.append("rawobj output has unresolved flash addresses; combined file is not generated for single-block input")
+    if output_format == "bin":
+        if len(blocks) > 1:
+            combined_name = f"combined_0x{base:08X}-0x{top:08X}.bin"
+            (outdir / combined_name).write_bytes(image)
+        elif blocks[0].mode == "rawobj":
+            warnings.append("rawobj output has unresolved flash addresses; combined file is not generated for single-block input")
+    else:
+        rows: list[dict[str, str]] = []
+        segments = [AddressedData(block.addr0, block.data[: block.block_size]) for block in blocks]
+        write_image(outdir, "sgo", segments, rows, "SGO flash blocks", output_format)
+        combined_name = ", ".join(row["name"] for row in rows if row["name"]) or None
+        if blocks[0].mode == "rawobj":
+            warnings.append("rawobj output has unresolved flash addresses; exported at base address 0x0")
 
     summary_name = "summary.txt"
     write_summary(outdir / summary_name, path, src_size, outdir, blocks, combined_name, base, top, warnings)

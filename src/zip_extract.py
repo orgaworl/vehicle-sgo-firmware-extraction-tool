@@ -85,14 +85,14 @@ def extract_external_archive(path: Path, outdir: Path, prefix: str) -> list[Row]
     return rows
 
 
-def process_nested_files(outdir: Path, odx_min_data_size: int) -> list[Row]:
+def process_nested_files(outdir: Path, odx_min_data_size: int, output_format: str = 'hex') -> list[Row]:
     rows: list[Row] = []
-    rows.extend(process_extracted_odx_files(outdir, odx_min_data_size))
-    rows.extend(process_extracted_sgm_files(outdir))
+    rows.extend(process_extracted_odx_files(outdir, odx_min_data_size, output_format))
+    rows.extend(process_extracted_sgm_files(outdir, output_format))
     return rows
 
 
-def extract_archive(path: Path, outdir: Path, odx_min_data_size: int = 0x100) -> list[Row]:
+def extract_archive(path: Path, outdir: Path, odx_min_data_size: int = 0x100, output_format: str = 'hex') -> list[Row]:
     archive_type = archive_type_from_suffix(path)
     if archive_type == '.zip':
         rows = extract_zip_bytes(path.read_bytes(), outdir)
@@ -104,10 +104,10 @@ def extract_archive(path: Path, outdir: Path, odx_min_data_size: int = 0x100) ->
         rows = extract_external_archive(path, outdir, 'rar')
     else:
         raise ValueError(f'unsupported archive type {archive_type}')
-    rows.extend(process_nested_files(outdir, odx_min_data_size))
+    rows.extend(process_nested_files(outdir, odx_min_data_size, output_format))
     write_summary(outdir, path, archive_type.lstrip('.'), rows)
     return rows
 
 
-def extract_zip(path: Path, outdir: Path, odx_min_data_size: int = 0x100) -> list[Row]:
-    return extract_archive(path, outdir, odx_min_data_size)
+def extract_zip(path: Path, outdir: Path, odx_min_data_size: int = 0x100, output_format: str = 'hex') -> list[Row]:
+    return extract_archive(path, outdir, odx_min_data_size, output_format)

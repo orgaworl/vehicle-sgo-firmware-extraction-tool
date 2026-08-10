@@ -3,7 +3,7 @@
 import shutil
 from pathlib import Path
 
-from segment_writer import memory_to_segments, write_segments
+from segment_writer import AddressedData, memory_to_segments, write_image
 from utils import Row, source_copy_name, write_summary
 
 
@@ -30,7 +30,7 @@ def parse_ihex_line(line: str, line_number: int) -> tuple[int, int, bytes]:
     return address, record_type, data
 
 
-def parse_ihex(path: Path) -> tuple[list[tuple[int, int, bytes]], list[str]]:
+def parse_ihex(path: Path) -> tuple[list[AddressedData], list[str]]:
     memory: dict[int, int] = {}
     warnings: list[str] = []
     upper_linear = 0
@@ -68,15 +68,15 @@ def parse_ihex(path: Path) -> tuple[list[tuple[int, int, bytes]], list[str]]:
     return memory_to_segments(memory), warnings
 
 
-def extract_hex(path: Path, outdir: Path) -> list[Row]:
+def extract_hex(path: Path, outdir: Path, output_format: str = 'hex') -> list[Row]:
     target = outdir / source_copy_name(path.suffix)
     shutil.copy2(path, target)
     rows: list[Row] = [{'name': target.name, 'size': str(target.stat().st_size), 'note': 'copied Intel HEX source'}]
     segments, warnings = parse_ihex(target)
-    write_segments(outdir, 'hex', segments, rows, 'Intel HEX')
     for warning in warnings[:20]:
         rows.append({'name': '', 'size': '0', 'note': f'HEX warning: {warning}'})
     if len(warnings) > 20:
         rows.append({'name': '', 'size': '0', 'note': f'HEX warning: {len(warnings) - 20} additional warnings omitted'})
+    write_image(outdir, 'hex', segments, rows, 'Intel HEX', output_format)
     write_summary(outdir, path, 'hex', rows)
     return rows

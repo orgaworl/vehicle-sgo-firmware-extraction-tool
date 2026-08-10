@@ -25,13 +25,13 @@ def decrypt_frf(encrypted_data: bytes, key_material: bytes) -> bytes:
     return bytes(output)
 
 
-def extract_frf(path: Path, outdir: Path, frf_key: Path, odx_min_data_size: int = 0x100) -> list[Row]:
+def extract_frf(path: Path, outdir: Path, frf_key: Path, odx_min_data_size: int = 0x100, output_format: str = 'hex') -> list[Row]:
     decrypted = decrypt_frf(path.read_bytes(), frf_key.read_bytes())
     if not zipfile.is_zipfile(io.BytesIO(decrypted)):
         raise ValueError('FRF decrypted data is not a ZIP container')
     rows = extract_zip_bytes(decrypted, outdir)
-    rows.extend(process_extracted_odx_files(outdir, odx_min_data_size))
-    rows.extend(process_extracted_sgm_files(outdir))
+    rows.extend(process_extracted_odx_files(outdir, odx_min_data_size, output_format))
+    rows.extend(process_extracted_sgm_files(outdir, output_format))
     decrypted_name = 'decrypted.zip'
     (outdir / decrypted_name).write_bytes(decrypted)
     rows.append({'name': decrypted_name, 'size': str(len(decrypted)), 'note': 'decrypted FRF ZIP container'})

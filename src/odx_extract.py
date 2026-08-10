@@ -4,10 +4,11 @@ import shutil
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+from segment_writer import AddressedData, write_image
 from utils import Row, child_text, clean_hex_text, find_child, local_name, source_copy_name, write_summary
 
 
-def extract_odx_hex_data(odx_path: Path, outdir: Path, min_data_size: int = 0x100) -> list[Row]:
+def extract_odx_hex_data(odx_path: Path, outdir: Path, min_data_size: int = 0x100, output_format: str = 'hex') -> list[Row]:
     rows: list[Row] = []
     try:
         root = ET.parse(odx_path).getroot()
@@ -43,29 +44,30 @@ def extract_odx_hex_data(odx_path: Path, outdir: Path, min_data_size: int = 0x10
             })
             continue
 
-        output_name = f'odx_data_{index:02d}_0x{len(payload):X}.bin'
-        target = outdir / output_name
-        target.write_bytes(payload)
-        rows.append({
-            'name': target.name,
-            'size': str(len(payload)),
-            'note': f'ODX FLASHDATA DATA hex; id={flash_id}; short-name={short_name}; encrypt-compress={method}',
-        })
+        prefix = f'odx_data_{index:02d}'
+        write_image(
+            outdir,
+            prefix,
+            [AddressedData(0, payload)],
+            rows,
+            f'ODX FLASHDATA DATA hex at base address 0x0; id={flash_id}; short-name={short_name}; encrypt-compress={method}',
+            output_format,
+        )
     return rows
 
 
-def process_extracted_odx_files(outdir: Path, min_data_size: int = 0x100) -> list[Row]:
+def process_extracted_odx_files(outdir: Path, min_data_size: int = 0x100, output_format: str = 'hex') -> list[Row]:
     rows: list[Row] = []
     odx_files = list(outdir.glob('*.odx')) + list(outdir.glob('*.odx-f'))
     for odx_path in sorted(odx_files):
-        rows.extend(extract_odx_hex_data(odx_path, outdir, min_data_size))
+        rows.extend(extract_odx_hex_data(odx_path, outdir, min_data_size, output_format))
     return rows
 
 
-def extract_odx(path: Path, outdir: Path, min_data_size: int = 0x100) -> list[Row]:
+def extract_odx(path: Path, outdir: Path, min_data_size: int = 0x100, output_format: str = 'hex') -> list[Row]:
     target = outdir / source_copy_name(path.suffix)
     shutil.copy2(path, target)
     rows = [{'name': target.name, 'size': str(target.stat().st_size), 'note': 'copied ODX XML flash container'}]
-    rows.extend(extract_odx_hex_data(target, outdir, min_data_size))
+    rows.extend(extract_odx_hex_data(target, outdir, min_data_size, output_format))
     write_summary(outdir, path, 'odx', rows)
     return rows
