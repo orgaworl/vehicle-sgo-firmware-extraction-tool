@@ -102,7 +102,7 @@ def log_summary(total: int, processed: int, ok: int, failed: int, out: Path | No
     )
 
 
-def extract_one(path: Path, outdir: Path | None, frf_key: Path, payload_mode: str, bcb_keys: tuple[bytes, ...], odx_min_data_size: int, output_format: str) -> Path:
+def extract_one(path: Path, outdir: Path | None, frf_key: Path, payload_mode: str, bcb_keys: tuple[bytes, ...], odx_min_data_size: int, output_format: str, base_address: int | None) -> Path:
     detected_type = detect_firmware_type(path, frf_key)
     outdir = outdir or Path('extracted') / safe(path.stem)
     outdir.mkdir(parents=True, exist_ok=True)
@@ -128,12 +128,14 @@ def extract_one(path: Path, outdir: Path | None, frf_key: Path, payload_mode: st
         extract_sgm(path, outdir, output_format)
         return outdir
     if detected_type in COPY_SUFFIXES:
-        extract_raw(path, outdir, output_format)
+        if base_address is None:
+            raise click.ClickException(f'--base is required for raw binary-like input: {path}')
+        extract_raw(path, outdir, output_format, base_address)
         return outdir
     raise ValueError(f'unsupported file type {detected_type or path.suffix}')
 
 
-def batch_extract(files: list[Path], out_root: Path, frf_key: Path, payload_mode: str, bcb_keys: tuple[bytes, ...], odx_min_data_size: int, output_format: str) -> Path:
+def batch_extract(files: list[Path], out_root: Path, frf_key: Path, payload_mode: str, bcb_keys: tuple[bytes, ...], odx_min_data_size: int, output_format: str, base_address: int | None) -> Path:
     out_root.mkdir(parents=True, exist_ok=True)
     rows = []
     try:
@@ -142,7 +144,7 @@ def batch_extract(files: list[Path], out_root: Path, frf_key: Path, payload_mode
             LOG.info('[%s/%s] Extracting %s', index, len(files), path)
             try:
                 detected_type = detect_firmware_type(path, frf_key)
-                result = extract_one(path, item_out, frf_key, payload_mode, bcb_keys, odx_min_data_size, output_format)
+                result = extract_one(path, item_out, frf_key, payload_mode, bcb_keys, odx_min_data_size, output_format, base_address)
                 status = 'ok'
                 message = str(result)
                 output_count = len([p for p in result.iterdir() if p.is_file()])
@@ -178,11 +180,12 @@ EPILOG = "\b\n" + r"""Supported input types:
   .mot/.s19/.srec        Parse Motorola S-record text through addressed memory, then write selected output format.
   .hex/.ihex             Parse Intel HEX text through addressed memory, then write selected output format.
   .sgm                  Decode DATENBLOCK base64 segments and build combined image.
-  .bin/.sox/.stt/...    Treat raw bytes as address 0 and write selected output format.
+  .bin/.sox/.stt/...    Treat raw bytes as --base and write selected output format. --base is required.
 
 """ + "\b\n" + r"""Examples:
   uv run python .\main.py firmware\VW\example.sgo
   uv run python .\main.py firmware\VW\example.sgo --output-format s19
+  uv run python .\main.py firmware\ECU\raw.bin --base 0x00158000 --output-format hex
   uv run python .\main.py firmware\VW\example.sgm
   uv run python .\main.py firmware\AUDI\example.odx -o extracted\audi_odx
   uv run python .\main.py firmware\BENTLEY\a.frf firmware\VW\b.sgm --batch-out extracted\batch
@@ -214,8 +217,9 @@ def normalize_output_format(value: str) -> str:
 @click.option('--payload-mode', type=click.Choice(('auto', 'decoded', 'encoded')), default='auto', show_default=True, help='SGO payload mode.')
 @click.option('--bcb-key', default=','.join(key.decode('ascii') for key in DEFAULT_BCB_TYPE1_KEYS), show_default=True, help='Comma-separated BCB Type1 XOR keys to try in order.')
 @click.option('--output-format', type=click.Choice(('bin', 'hex', 's19', 'mot')), default='hex', show_default=True, help='Output file format. mot is accepted as an alias of s19.')
+@click.option('--base', 'base_address', callback=lambda _ctx, _param, value: parse_int(value) if value is not None else None, metavar='ADDR', help='Required base address for raw binary-like inputs. HEX/S19/MOT inputs keep their embedded addresses.')
 @click.option('-v', '--verbose', is_flag=True, help='Enable debug logging.')
-def main(files: tuple[Path, ...], outdir: Path | None, batch_out: Path | None, frf_key: Path, odx_min_data_size: int, payload_mode: str, bcb_key: str, output_format: str, verbose: bool) -> None:
+def main(files: tuple[Path, ...], outdir: Path | None, batch_out: Path | None, frf_key: Path, odx_min_data_size: int, payload_mode: str, bcb_key: str, output_format: str, base_address: int | None, verbose: bool) -> None:
     """Extract vehicle ECU firmware containers/artifacts."""
     setup_logging(verbose)
     bcb_keys = tuple(item.encode('latin1') for item in bcb_key.split(',') if item)
@@ -227,7 +231,7 @@ def main(files: tuple[Path, ...], outdir: Path | None, batch_out: Path | None, f
 
     try:
         if total > 1 or batch_out:
-            out = batch_extract(list(files), batch_out or Path('extracted'), frf_key, payload_mode, bcb_keys, odx_min_data_size, output_format)
+            out = batch_extract(list(files), batch_out or Path('extracted'), frf_key, payload_mode, bcb_keys, odx_min_data_size, output_format, base_address)
             manifest = out / 'manifest.csv'
             if manifest.exists():
                 with manifest.open('r', newline='', encoding='utf-8-sig') as handle:
@@ -238,7 +242,7 @@ def main(files: tuple[Path, ...], outdir: Path | None, batch_out: Path | None, f
             log_summary(total, ok + failed, ok, failed, out)
         else:
             LOG.info('Extracting %s', files[0])
-            out = extract_one(files[0], outdir, frf_key, payload_mode, bcb_keys, odx_min_data_size, output_format)
+            out = extract_one(files[0], outdir, frf_key, payload_mode, bcb_keys, odx_min_data_size, output_format, base_address)
             ok = 1
             LOG.info('Extracted to: %s', out)
             log_summary(total, 1, ok, failed, out)
