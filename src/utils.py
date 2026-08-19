@@ -3,8 +3,32 @@
 import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from textwrap import wrap
 
 Row = dict[str, str]
+
+
+def format_table(headers: list[str], rows: list[list[str]], max_last_column_width: int | None = None) -> list[str]:
+    if not rows:
+        return ['(none)']
+    if max_last_column_width:
+        wrapped_rows: list[list[str]] = []
+        for row in rows:
+            last_cell_lines = wrap(row[-1], width=max_last_column_width, break_long_words=False, break_on_hyphens=False) or ['']
+            wrapped_rows.append([*row[:-1], last_cell_lines[0]])
+            for line in last_cell_lines[1:]:
+                wrapped_rows.append([''] * (len(row) - 1) + [line])
+        rows = wrapped_rows
+
+    widths = [len(header) for header in headers]
+    for row in rows:
+        for index, cell in enumerate(row):
+            widths[index] = max(widths[index], len(cell))
+
+    def render(row: list[str]) -> str:
+        return '  '.join(cell.ljust(widths[index]) for index, cell in enumerate(row)).rstrip()
+
+    return [render(headers), render(['-' * width for width in widths]), *(render(row) for row in rows)]
 
 
 def safe(value: str, limit: int = 96) -> str:
@@ -13,20 +37,23 @@ def safe(value: str, limit: int = 96) -> str:
 
 
 def write_summary(outdir: Path, source: Path, kind: str, rows: list[Row]) -> None:
+    item_rows = [
+        [str(index), row.get('name', '-') or '-', f"{row.get('size', '0')} bytes", row.get('note', '')]
+        for index, row in enumerate(rows, 1)
+    ]
     lines = [
         'Firmware extraction summary',
         '===========================',
-        f'Source: {source}',
-        f'Source size: {source.stat().st_size} bytes (0x{source.stat().st_size:X})',
-        f'Kind: {kind}',
-        f'Output directory: {outdir}',
-        f'Output items: {len(rows)}',
+        f'Source           : {source}',
+        f'Source size      : {source.stat().st_size} bytes (0x{source.stat().st_size:X})',
+        f'Kind             : {kind}',
+        f'Output directory : {outdir}',
+        f'Output items     : {len(rows)}',
         '',
         'Items',
         '-----',
+        *format_table(['#', 'Name', 'Size', 'Note'], item_rows, max_last_column_width=100),
     ]
-    for row in rows:
-        lines.append(f"- {row['name']} | {row['size']} bytes | {row['note']}")
     (outdir / 'summary.txt').write_text('\n'.join(lines) + '\n', encoding='utf-8')
 
 
@@ -67,7 +94,7 @@ def first_tag_text(text_value: str, tag: str) -> str:
     match = re.search(rf'<{tag}[^>]*>(.*?)</{tag}>', text_value, re.S | re.I)
     return match.group(1).strip() if match else ''
 
-SUPPORTED_SUFFIXES = {'.sgo', '.sgm', '.odx', '.odx-f', '.frf', '.frf-f', '.zip', '.tar', '.tgz', '.tar.gz', '.tbz', '.tbz2', '.tar.bz2', '.txz', '.tar.xz', '.7z', '.rar', '.mot', '.s19', '.srec', '.hex', '.ihex', '.bin', '.sox', '.stt', '.iso', '.zzz', '.xsl', '.txt'}
+SUPPORTED_SUFFIXES = {'.sgo', '.sgm', '.odx', '.odx-f', '.frf', '.frf-f', '.zip', '.tar', '.tgz', '.tar.gz', '.tbz', '.tbz2', '.tar.bz2', '.txz', '.tar.xz', '.7z', '.rar', '.mot', '.s19', '.srec', '.hex', '.ihex', '.matt', '.bin', '.sox', '.stt', '.iso', '.zzz', '.xsl', '.txt'}
 RAW_SUFFIXES = {'.bin', '.sox', '.stt', '.iso', '.zzz', '.xsl', '.txt'}
 
 
@@ -156,11 +183,14 @@ def looks_like_ihex(text: str) -> bool:
 
 def detect_firmware_type(path: Path, frf_key: Path | None = None) -> str:
     suffix = suffix_type_hint(path)
-    head = path.read_bytes()[:65536]
+    with path.open('rb') as handle:
+        head = handle.read(65536)
     stripped = head.lstrip()
 
     if head.startswith(b'SGML Object File'):
         return '.sgo'
+    if head.startswith(b'MATT') and len(head) >= 0x404 and head[0x400:0x404] == b'MSTR':
+        return '.matt'
     if head.startswith((b'PK\x03\x04', b'PK\x05\x06', b'PK\x07\x08')):
         return '.zip'
     if head.startswith(b'7z\xBC\xAF\x27\x1C'):

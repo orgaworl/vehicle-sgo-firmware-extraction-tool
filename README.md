@@ -12,13 +12,14 @@
 | 固件/容器类型 | 处理方式 |
 | --- | --- |
 | `.sgo` | 解析 VAG/Bosch SGO 元数据和烧写块；按地址提取 block，自动尝试 BCB Type1 解码。 |
+| `MATT` / `RPRC` | 识别 TI MATT 多核容器；读取 `MSTR` 主表和每个 `RPRC` 子镜像，将段头中的加载地址/大小转换为统一地址段。 |
 | `.sgm` | 解析 XML/MIME 结构，读取 `DATENBLOCK` 的地址、大小和 base64 数据，去除 MIME 头并解码；多块时生成合并镜像，单块时只保留分段 binary。 |
 | `.odx` / `.odx-f` | 解析 ODX XML，查找 `<FLASHDATA><DATA>` 中的十六进制字符串，默认跳过小于 `0x100` 字节的小 DATA 项，并将其余内容转换为 binary。 |
 | `.frf` / `.frf-f` | 使用 `data/frf.key` 解密 FRF；校验解密结果为 ZIP；展开 ZIP 成员；如果内部包含 ODX/SGM，则继续执行对应解析流程。 |
 | `.zip`、`.tar`、`.tgz`、`.tar.gz`、`.7z`、`.rar` | 展开压缩包成员；如果内部包含 `.odx`、`.odx-f` 或 `.sgm`，则继续转换为对应的分段 binary。`.7z` / `.rar` 需要系统安装 `7z`、`7zz` 或 `7za` 命令。 |
 | `.mot`、`.s19`、`.srec` | 解析 Motorola S-record 文本记录，校验 count/checksum，按地址转换为分段 binary；多段时生成合并镜像。 |
 | `.hex`、`.ihex` | 解析 Intel HEX 文本记录，支持 Extended Segment / Linear Address，校验 checksum，按地址转换为分段 binary。 |
-| `.bin`、`.sox`、`.stt`、`.iso`、`.zzz`、`.xsl`、`.txt` | 不做处理，直接复制。 |
+| `.bin`、`.sox`、`.stt`、`.iso`、`.zzz`、`.xsl`、`.txt` | 默认按 raw 处理；如果 `.bin` 文件头是 `MATT` 且 `0x400` 处存在 `MSTR`，会自动按 TI MATT/RPRC 容器解析。 |
 
 ## 环境要求
 
@@ -45,6 +46,7 @@ uv run .\main.py firmware\VW\example.sgo
 uv run .\main.py firmware\VW\example.sgm
 uv run .\main.py firmware\AUDI\example.odx -o extracted\audi_odx
 uv run .\main.py firmware\AUDI\example.odx --odx-min-data-size 0x10
+uv run .\main.py firmware\TI\LRR2_TI_ARM_0x00000000.bin --output-format hex
 uv run .\main.py firmware\BENTLEY\a.frf firmware\VW\b.sgm --batch-out extracted\batch
 ```
 
@@ -92,15 +94,17 @@ extracted/<输入文件名>/
 - `summary.txt`：单个文件的提取摘要
 - `manifest.csv`：批量提取状态清单
 - `source.sgm`、`source.odx` 等：复制出的原始容器文件
-- `sgm_0xSTART-0xEND_0xSIZE.bin`：SGM 解码分段
-- `combined_0xSTART-0xEND.bin`：多块固件的合并二进制镜像，覆盖 START-END 地址范围，空洞使用 `0xFF`；只有一个块时不会生成。
-- `odx_data_NN_0xSIZE.bin`：ODX 十六进制数据转换出的二进制文件
+- `<prefix>.hex`：统一 Intel HEX 输出，地址信息保存在 HEX 记录中
+- `<prefix>.s19`：统一 Motorola S-record 输出，地址信息保存在 S-record 记录中
+- `<prefix>_0xBASE.bin`：按段输出的二进制文件，文件名只包含该段基地址
+- `combined_0xBASE.bin`：多块固件的合并二进制镜像，空洞使用 `0xFF`；稀疏地址范围过大时会跳过，避免生成超大文件。
 - `decrypted.zip`：FRF 解密后的 ZIP 容器
 
 ## 源码结构
 
 - `main.py`：顶层统一命令行入口
 - `src/sgm_extract.py`：SGM XML/MIME base64 分段提取
+- `src/matt_extract.py`：TI MATT/RPRC 多核镜像解析
 - `src/odx_extract.py`：ODX `<DATA>` 十六进制提取
 - `src/frf_extract.py`：FRF 解密和 ZIP 成员提取
 - `src/zip_extract.py`：ZIP 提取和内部 ODX/SGM 继续处理

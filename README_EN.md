@@ -9,13 +9,14 @@ The main purpose of this tool is to decrypt/decode different automotive ECU firm
 | Firmware/container type | Processing method |
 | --- | --- |
 | `.sgo` | Parses VAG/Bosch SGO metadata and flash blocks; extracts blocks by address; automatically tries BCB Type1 decoding. |
+| `MATT` / `RPRC` | Detects TI MATT multicore containers; reads the `MSTR` table and each `RPRC` child image, then converts section load addresses/sizes into unified addressed segments. |
 | `.sgm` | Parses XML/MIME structure; reads `DATENBLOCK` address, size, and base64 data; removes MIME headers and decodes the payload; multi-block files get a combined image, while single-block files keep only the segmented binary. |
 | `.odx` / `.odx-f` | Parses ODX XML; finds hexadecimal strings in `<FLASHDATA><DATA>`; skips DATA entries smaller than `0x100` bytes by default and converts the remaining payloads to binary. |
 | `.frf` / `.frf-f` | Decrypts FRF with `data/frf.key`; verifies the decrypted result as ZIP; extracts ZIP members; if nested ODX/SGM files exist, continues with the corresponding parsing flow. |
 | `.zip`, `.tar`, `.tgz`, `.tar.gz`, `.7z`, `.rar` | Extracts archive members; if nested `.odx`, `.odx-f`, or `.sgm` files exist, continues converting them into segmented binary output. `.7z` / `.rar` require a system `7z`, `7zz`, or `7za` command. |
 | `.mot`, `.s19`, `.srec` | Parses Motorola S-record text records, validates count/checksum fields, and converts address-based data to segmented binary; multi-segment inputs get a combined image. |
 | `.hex`, `.ihex` | Parses Intel HEX text records, checks checksums, and converts data records into segmented binary files. |
-| `.bin`, `.sox`, `.stt`, `.iso`, `.zzz`, `.xsl`, `.txt` | No decoding is performed; files are copied directly. |
+| `.bin`, `.sox`, `.stt`, `.iso`, `.zzz`, `.xsl`, `.txt` | Treated as raw by default; `.bin` files starting with `MATT` and containing `MSTR` at `0x400` are parsed as TI MATT/RPRC containers. |
 
 ## Requirements
 
@@ -41,6 +42,7 @@ uv run .\main.py firmware\VW\example.sgo
 uv run .\main.py firmware\VW\example.sgm
 uv run .\main.py firmware\AUDI\example.odx -o extracted\audi_odx
 uv run .\main.py firmware\AUDI\example.odx --odx-min-data-size 0x10
+uv run .\main.py firmware\TI\LRR2_TI_ARM_0x00000000.bin --output-format hex
 uv run .\main.py firmware\BENTLEY\a.frf firmware\VW\b.sgm --batch-out extracted\batch
 ```
 
@@ -87,15 +89,17 @@ Common output names:
 - `summary.txt`: per-file extraction report
 - `manifest.csv`: batch extraction status list
 - `source.sgm`, `source.odx`, etc.: copied source container
-- `sgm_0xSTART-0xEND_0xSIZE.bin`: decoded SGM segment
-- `combined_0xSTART-0xEND.bin`: combined binary image for multi-block firmware, covering START-END with gaps filled by `0xFF`; not generated for single-block inputs.
-- `odx_data_NN_0xSIZE.bin`: binary file converted from ODX hexadecimal data
+- `<prefix>.hex`: unified Intel HEX output; addresses are stored in HEX records
+- `<prefix>.s19`: unified Motorola S-record output; addresses are stored in S-record records
+- `<prefix>_0xBASE.bin`: per-segment binary output; the filename includes only the segment base address
+- `combined_0xBASE.bin`: combined binary image for multi-block firmware with gaps filled by `0xFF`; skipped for very sparse address spans to avoid huge files.
 - `decrypted.zip`: decrypted FRF ZIP container
 
 ## Source Layout
 
 - `main.py`: top-level unified CLI entry point
 - `src/sgm_extract.py`: SGM XML/MIME base64 segment extraction
+- `src/matt_extract.py`: TI MATT/RPRC multicore image parser
 - `src/odx_extract.py`: ODX `<DATA>` hexadecimal extraction
 - `src/frf_extract.py`: FRF decryption and ZIP member extraction
 - `src/zip_extract.py`: ZIP extraction and nested ODX/SGM processing

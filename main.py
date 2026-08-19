@@ -25,12 +25,13 @@ sys.path.insert(0, str(ROOT / 'src'))
 
 from frf_extract import extract_frf
 from hex_extract import extract_hex
+from matt_extract import extract_matt
 from mot_extract import extract_mot
 from odx_extract import extract_odx
 from raw_extract import COPY_SUFFIXES, extract_raw
 from sgm_extract import extract_sgm
 from sgo_extract import DEFAULT_BCB_TYPE1_KEYS, extract as extract_sgo
-from utils import detect_firmware_type, safe
+from utils import detect_firmware_type, format_table, safe
 from zip_extract import ARCHIVE_SUFFIXES, extract_zip
 
 LOG = logging.getLogger('firmware_extract')
@@ -74,18 +75,19 @@ def write_batch_reports(out_root: Path, rows: list[dict[str, object]], total: in
     lines = [
         'Firmware extraction batch',
         '=========================',
-        f'Total files: {total}',
-        f'Processed files: {len(rows)}',
-        f'OK: {sum(row["status"] == "ok" for row in rows)}',
-        f'Fail: {sum(row["status"] != "ok" for row in rows)}',
-        f'Interrupted: {"yes" if interrupted else "no"}',
-        f'Manifest: {manifest.name}',
+        f'Total files     : {total}',
+        f'Processed files : {len(rows)}',
+        f'OK              : {sum(row["status"] == "ok" for row in rows)}',
+        f'Fail            : {sum(row["status"] != "ok" for row in rows)}',
+        f'Interrupted     : {"yes" if interrupted else "no"}',
+        f'Manifest        : {manifest.name}',
         '',
-        'By suffix:',
+        'By Suffix',
+        '---------',
     ]
     suffix_counts = Counter((row['detected_type'], row['status']) for row in rows)
-    for (suffix, status), count in sorted(suffix_counts.items()):
-        lines.append(f'- {suffix} {status}: {count}')
+    suffix_rows = [[str(suffix), str(status), str(count)] for (suffix, status), count in sorted(suffix_counts.items())]
+    lines.extend(format_table(['Type', 'Status', 'Count'], suffix_rows))
     (out_root / 'summary.txt').write_text('\n'.join(lines) + '\n', encoding='utf-8')
 
 
@@ -109,6 +111,9 @@ def extract_one(path: Path, outdir: Path | None, frf_key: Path, payload_mode: st
 
     if detected_type == '.sgo':
         return extract_sgo(path, outdir, payload_mode, bcb_keys, output_format)
+    if detected_type == '.matt':
+        extract_matt(path, outdir, output_format)
+        return outdir
     if detected_type == '.frf':
         extract_frf(path, outdir, frf_key, odx_min_data_size, output_format)
         return outdir
@@ -174,6 +179,7 @@ def batch_extract(files: list[Path], out_root: Path, frf_key: Path, payload_mode
 
 EPILOG = "\b\n" + r"""Supported input types:
   .sgo                  Split SGO into flash blocks and build a combined image.
+  MATT/RPRC             Parse TI multicore MATT containers and RPRC load sections.
   .frf                  Decrypt VAG FRF, unpack ZIP contents, then process nested ODX/SGM.
   .zip/.tar/.7z/.rar    Unpack archive contents, then process nested ODX/SGM.
   .odx/.odx-f           Extract FLASHDATA <DATA> hex payloads to .bin; small DATA entries are skipped by default.
