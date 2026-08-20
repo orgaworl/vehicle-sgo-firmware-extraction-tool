@@ -1,9 +1,9 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import shutil
 from pathlib import Path
 
-from segment_writer import AddressedData, memory_to_segments, write_image
+from segment_writer import AddressedData, analyze_segments, append_segment_analysis, memory_to_segments, write_image
 from utils import Row, source_copy_name, write_summary
 
 ADDRESS_LENGTHS = {'1': 2, '2': 3, '3': 4}
@@ -59,11 +59,17 @@ def extract_mot(path: Path, outdir: Path, output_format: str = 'hex') -> list[Ro
     target = outdir / source_copy_name(path.suffix)
     shutil.copy2(path, target)
     rows: list[Row] = [{'name': target.name, 'size': str(target.stat().st_size), 'note': 'copied MOT/S-record source'}]
-    segments, warnings = parse_mot(target)
+    raw_segments, warnings = parse_mot(target)
+    analysis = analyze_segments(raw_segments)
     for warning in warnings[:20]:
         rows.append({'name': '', 'size': '0', 'note': f'MOT warning: {warning}'})
     if len(warnings) > 20:
         rows.append({'name': '', 'size': '0', 'note': f'MOT warning: {len(warnings) - 20} additional overlap warnings omitted'})
-    write_image(outdir, 'mot', segments, rows, 'MOT/S-record', output_format)
+    for warning in analysis.warnings[:20]:
+        rows.append({'name': '', 'size': '0', 'note': f'MOT analysis: {warning}'})
+    if len(analysis.warnings) > 20:
+        rows.append({'name': '', 'size': '0', 'note': f'MOT analysis: {len(analysis.warnings) - 20} additional warnings omitted'})
+    write_image(outdir, 'mot', analysis.segments, rows, 'MOT/S-record', output_format)
+    append_segment_analysis(rows, 'MOT/S-record', analysis)
     write_summary(outdir, path, 'mot', rows)
     return rows

@@ -2,7 +2,13 @@
 
 A Python/uv toolkit for extracting and analyzing automotive ECU firmware containers.
 
-The main purpose of this tool is to decrypt/decode different automotive ECU firmware formats and convert them into a unified segmented binary form for reverse engineering, binary comparison, and follow-up research. File type detection uses file header content first, then falls back to the file suffix.
+The processing pipeline is split into four stages:
+1. Input format detection: determine the type from the file name and data header.
+2. Input parsing: convert the raw container into structured data.
+3. Firmware processing: merge segments, check overlaps, normalize addresses, and validate consistency.
+4. Firmware conversion and write-out: export the result as `bin`, `hex`, or `s19`.
+
+File type detection uses file header content first, then falls back to the file suffix.
 
 ## Supported Formats and Processing
 

@@ -1,11 +1,11 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import base64
 import re
 import shutil
 from pathlib import Path
 
-from segment_writer import AddressedData, write_image
+from segment_writer import AddressedData, analyze_segments, append_segment_analysis, write_image
 from utils import Row, first_tag_text, parse_int_value, source_copy_name, write_summary
 
 
@@ -20,7 +20,7 @@ def sgm_base64_payload(block_text: str) -> tuple[str, str]:
     return payload, mime_note
 
 
-def extract_sgm_blocks(sgm_path: Path, outdir: Path, output_format: str = 'hex') -> list[Row]:
+def extract_sgm_blocks(sgm_path: Path, outdir: Path | None = None, output_format: str = 'hex', write_output: bool = True) -> tuple[list[Row], list[AddressedData]]:
     content = sgm_path.read_text(encoding='latin1', errors='replace')
     rows: list[Row] = []
     segments: list[AddressedData] = []
@@ -61,14 +61,26 @@ def extract_sgm_blocks(sgm_path: Path, outdir: Path, output_format: str = 'hex')
         })
         segments.append(AddressedData(start, data))
 
-    write_image(outdir, 'sgm', segments, rows, 'SGM DATENBLOCK', output_format)
-    return rows
+    if not write_output:
+        return rows, segments
+
+    if outdir is None:
+        raise ValueError('outdir is required when write_output is enabled')
+    analysis = analyze_segments(segments)
+    for warning in analysis.warnings[:20]:
+        rows.append({'name': '', 'size': '0', 'note': f'SGM analysis: {warning}'})
+    if len(analysis.warnings) > 20:
+        rows.append({'name': '', 'size': '0', 'note': f'SGM analysis: {len(analysis.warnings) - 20} additional warnings omitted'})
+    write_image(outdir, 'sgm', analysis.segments, rows, 'SGM DATENBLOCK', output_format)
+    append_segment_analysis(rows, 'SGM DATENBLOCK', analysis)
+    return rows, analysis.segments
 
 
 def process_extracted_sgm_files(outdir: Path, output_format: str = 'hex') -> list[Row]:
     rows: list[Row] = []
     for sgm_path in sorted(outdir.glob('*.sgm')):
-        rows.extend(extract_sgm_blocks(sgm_path, outdir, output_format))
+        block_rows, _segments = extract_sgm_blocks(sgm_path, outdir, output_format)
+        rows.extend(block_rows)
     return rows
 
 
@@ -76,6 +88,7 @@ def extract_sgm(path: Path, outdir: Path, output_format: str = 'hex') -> list[Ro
     target = outdir / source_copy_name(path.suffix)
     shutil.copy2(path, target)
     rows = [{'name': target.name, 'size': str(target.stat().st_size), 'note': 'copied SGM XML/MIME flash container'}]
-    rows.extend(extract_sgm_blocks(target, outdir, output_format))
+    block_rows, _segments = extract_sgm_blocks(target, outdir, output_format)
+    rows.extend(block_rows)
     write_summary(outdir, path, 'sgm', rows)
     return rows

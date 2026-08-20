@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import io
 import shutil
@@ -8,8 +8,9 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from odx_extract import process_extracted_odx_files
-from sgm_extract import process_extracted_sgm_files
+from odx_extract import extract_odx_segments
+from segment_writer import AddressedData, analyze_segments, append_segment_analysis, write_image
+from sgm_extract import extract_sgm_blocks
 from utils import Row, archive_type_from_suffix, safe, write_summary
 
 ARCHIVE_SUFFIXES = {'.zip', '.tar', '.tgz', '.tar.gz', '.tbz', '.tbz2', '.tar.bz2', '.txz', '.tar.xz', '.7z', '.rar'}
@@ -87,8 +88,31 @@ def extract_external_archive(path: Path, outdir: Path, prefix: str) -> list[Row]
 
 def process_nested_files(outdir: Path, odx_min_data_size: int, output_format: str = 'hex') -> list[Row]:
     rows: list[Row] = []
-    rows.extend(process_extracted_odx_files(outdir, odx_min_data_size, output_format))
-    rows.extend(process_extracted_sgm_files(outdir, output_format))
+    segments: list[AddressedData] = []
+    cursor = 0
+
+    for odx_path in sorted(list(outdir.glob('*.odx')) + list(outdir.glob('*.odx-f'))):
+        file_segments, file_rows = extract_odx_segments(odx_path, odx_min_data_size, cursor)
+        rows.extend(file_rows)
+        segments.extend(file_segments)
+        if file_segments:
+            cursor = max(segment.end for segment in file_segments) + 0x1000 + 1
+
+    for sgm_path in sorted(outdir.glob('*.sgm')):
+        file_rows, file_segments = extract_sgm_blocks(sgm_path, outdir=None, write_output=False)
+        rows.extend(file_rows)
+        shifted_segments = [AddressedData(cursor + segment.address, segment.data) for segment in file_segments]
+        segments.extend(shifted_segments)
+        if shifted_segments:
+            cursor = max(segment.end for segment in shifted_segments) + 0x1000 + 1
+
+    analysis = analyze_segments(segments)
+    for warning in analysis.warnings[:20]:
+        rows.append({'name': '', 'size': '0', 'note': f'archive nested analysis: {warning}'})
+    if len(analysis.warnings) > 20:
+        rows.append({'name': '', 'size': '0', 'note': f'archive nested analysis: {len(analysis.warnings) - 20} additional warnings omitted'})
+    write_image(outdir, 'firmware', analysis.segments, rows, 'archive nested firmware image', output_format)
+    append_segment_analysis(rows, 'archive nested firmware image', analysis)
     return rows
 
 

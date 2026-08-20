@@ -19,7 +19,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from segment_writer import AddressedData, write_image
+from segment_writer import AddressedData, analyze_segments, append_segment_analysis, write_image
 
 SGO_HEADER = b"SGML Object File"
 DEFAULT_BCB_TYPE1_KEYS = (b"GEHEIM", b"BiWbBuD101", b"CodeRobert", b"MILKYWAY")
@@ -417,7 +417,10 @@ def extract(path: Path, outdir: Path | None, payload_mode: str, bcb_keys: tuple[
     else:
         rows: list[dict[str, str]] = []
         segments = [AddressedData(block.addr0, block.data[: block.block_size]) for block in blocks]
-        write_image(outdir, "sgo", segments, rows, "SGO flash blocks", output_format)
+        analysis = analyze_segments(segments)
+        warnings.extend(analysis.warnings)
+        write_image(outdir, "sgo", analysis.segments, rows, "SGO flash blocks", output_format)
+        append_segment_analysis(rows, "SGO flash blocks", analysis)
         combined_name = ", ".join(row["name"] for row in rows if row["name"]) or None
         if blocks[0].mode == "rawobj":
             warnings.append("rawobj output has unresolved flash addresses; exported at base address 0x0")
