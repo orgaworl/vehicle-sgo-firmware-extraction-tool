@@ -2,44 +2,36 @@
 
 > English documentation: [README_EN.md](README_EN.md)
 
-一个基于 Python/uv 的汽车 ECU 固件容器提取与分析工具。
+一个汽车 ECU 固件容器提取与分析工具。
 
-该工具的处理流程分为四个阶段：
-1. 输入文件格式识别：基于文件名和数据头判断类型。
-2. 输入文件解析：把原始容器解析成结构化数据。
-3. 固件处理：做段合并、重叠检查、地址归一化和有效性校验。
-4. 固件转换并写入文件：按目标格式输出为 `bin`、`hex` 或 `s19`。
+该工具将复杂的汽车固件格式转换输出为 `bin`、`hex` 或 `s19` 格式。
 
 文件类型会优先结合文件头内容识别，再回退到文件后缀。
 
-
 ## 支持格式与处理方式
 
-| 固件/容器类型 | 处理方式 |
-| --- | --- |
-| `.sgo` | 解析 VAG/Bosch SGO 元数据和烧写块；按地址提取 block，自动尝试 BCB Type1 解码。 |
-| `MATT` / `RPRC` | 识别 TI MATT 多核容器；读取 `MSTR` 主表和每个 `RPRC` 子镜像，将段头中的加载地址/大小转换为统一地址段。 |
-| `.sgm` | 解析 XML/MIME 结构，读取 `DATENBLOCK` 的地址、大小和 base64 数据，去除 MIME 头并解码；多块时生成合并镜像，单块时只保留分段 binary。 |
-| `.odx` / `.odx-f` | 解析 ODX XML，查找 `<FLASHDATA><DATA>` 中的十六进制字符串，默认跳过小于 `0x100` 字节的小 DATA 项，并将其余内容转换为 binary。 |
-| `.frf` / `.frf-f` | 使用 `data/frf.key` 解密 FRF；校验解密结果为 ZIP；展开 ZIP 成员；如果内部包含 ODX/SGM，则继续执行对应解析流程。 |
-| `.zip`、`.tar`、`.tgz`、`.tar.gz`、`.7z`、`.rar` | 展开压缩包成员；如果内部包含 `.odx`、`.odx-f` 或 `.sgm`，则继续转换为对应的分段 binary。`.7z` / `.rar` 需要系统安装 `7z`、`7zz` 或 `7za` 命令。 |
-| `.mot`、`.s19`、`.srec` | 解析 Motorola S-record 文本记录，校验 count/checksum，按地址转换为分段 binary；多段时生成合并镜像。 |
-| `.hex`、`.ihex` | 解析 Intel HEX 文本记录，支持 Extended Segment / Linear Address，校验 checksum，按地址转换为分段 binary。 |
-| `.bin`、`.sox`、`.stt`、`.iso`、`.zzz`、`.xsl`、`.txt` | 默认按 raw 处理；如果 `.bin` 文件头是 `MATT` 且 `0x400` 处存在 `MSTR`，会自动按 TI MATT/RPRC 容器解析。 |
+| 固件/容器类型                                          | 处理方式                                                                                                                                            |
+| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.sgo`                                                 | 解析 VAG/Bosch SGO 元数据和烧写块；按地址提取 block，自动尝试 BCB Type1 解码。                                                                      |
+| `MATT` / `RPRC`                                        | 识别 TI MATT 多核容器；读取 `MSTR` 主表和每个 `RPRC` 子镜像，将段头中的加载地址/大小转换为统一地址段。                                              |
+| `.sgm`                                                 | 解析 XML/MIME 结构，读取 `DATENBLOCK` 的地址、大小和 base64 数据，去除 MIME 头并解码；多块时生成合并镜像，单块时只保留分段 binary。                 |
+| `.odx` / `.odx-f`                                      | 解析 ODX XML，查找 `<FLASHDATA><DATA>` 中的十六进制字符串，默认跳过小于 `0x100` 字节的小 DATA 项，并将其余内容转换为 binary。                       |
+| `.frf` / `.frf-f`                                      | 使用 `data/frf.key` 解密 FRF；校验解密结果为 ZIP；展开 ZIP 成员；如果内部包含 ODX/SGM，则继续执行对应解析流程。                                     |
+| `.zip`、`.tar`、`.tgz`、`.tar.gz`、`.7z`、`.rar`       | 递归展开压缩包成员；如果内部包含 `.odx`、`.odx-f` 或 `.sgm`，则继续转换为对应的分段 binary。`.7z` / `.rar` 需要系统安装 `7z`、`7zz` 或 `7za` 命令。 |
+| `.mot`、`.s19`、`.srec`                                | 解析 Motorola S-record 文本记录，校验 count/checksum;                                                                                               |
+| `.hex`、`.ihex`                                        | 解析 Intel HEX 文本记录，支持 Extended Segment / Linear Address，校验 checksum;                                                                     |
+| `.bin`、`.sox`、`.stt`、`.iso`、`.zzz`、`.xsl`、`.txt` | 默认按 raw 处理；                                                                                                                                   |
 
 ## 环境要求
 
 - Python `>=3.10`
 - [`uv`](https://github.com/astral-sh/uv)
 
-
 ## 初始化
 
 ```powershell
 uv sync
 ```
-
-仓库中的 `data/frf.key` 用于 `.frf` 容器解密。
 
 ## 使用方法
 
@@ -63,15 +55,10 @@ uv run .\main.py --help
 ```
 
 
-### FRF 快速检查
 
-用于快速查看 FRF 解密后 ZIP 内部成员：
 
-```powershell
-uv run python .\src\inspect_vag_firmware.py firmware\BENTLEY\example.frf
-```
 
-## 输出目录结构
+## 输出目录
 
 单文件提取默认输出到：
 
@@ -95,7 +82,7 @@ extracted/<输入文件名>/
     └── 提取出的载荷文件
 ```
 
-常见输出文件名：
+
 
 - `summary.txt`：单个文件的提取摘要
 - `manifest.csv`：批量提取状态清单
@@ -106,30 +93,17 @@ extracted/<输入文件名>/
 - `combined_0xBASE.bin`：多块固件的合并二进制镜像，空洞使用 `0xFF`；稀疏地址范围过大时会跳过，避免生成超大文件。
 - `decrypted.zip`：FRF 解密后的 ZIP 容器
 
-## 源码结构
 
-- `main.py`：顶层统一命令行入口
-- `src/sgm_extract.py`：SGM XML/MIME base64 分段提取
-- `src/matt_extract.py`：TI MATT/RPRC 多核镜像解析
-- `src/odx_extract.py`：ODX `<DATA>` 十六进制提取
-- `src/frf_extract.py`：FRF 解密和 ZIP 成员提取
-- `src/zip_extract.py`：ZIP 提取和内部 ODX/SGM 继续处理
-- `src/raw_extract.py`：原始固件类文件复制
-- `src/utils.py`：共享工具函数
-- `src/sgo_extract.py`：SGO 提取模块，由 `main.py` 调用
-- `src/inspect_vag_firmware.py`：固件检查辅助脚本
-- `data/frf.key`：FRF 解密 key
-- `test_firm/`：典型测试固件样本目录，用于回归测试不同格式和文件头识别
-- `test_firmware/`：外部提供的 HEX/S19 测试样本目录
 
 ## 外部参考数据
 
 本项目使用 [`VW_Flash_ref`](https://github.com/bri3d/VW_Flash) 项目中的 `data/frf.key`，用于 FRF 容器解密。
 
+
+
 ## 注意事项与限制
 
-- ODX `<DATA>` 默认跳过小于 `0x100` 字节的小数据项，避免导出大量 `0x1` 这类流程标记；可用 `--odx-min-data-size` 调整阈值。ODX payload 如果还包含 ECU 家族相关的加密或压缩，仍需要额外解密/解压。
+- ODX `<DATA>` 默认跳过小于 `0x100` 字节的小数据项，避免导出大量 `0x1` 这类流程标记；可用 `--odx-min-data-size` 调整阈值。
+- ODX payload 如果还包含 ECU 家族相关的加密或压缩，仍需要额外解密/解压。
 - SGM 提取会解码 base64 `DATENBLOCK`，并根据声明的起始地址合并分段。
 - SGO 提取支持已知 VAG/Bosch 元数据结构和 BCB Type1 解码 key；不支持的 SGO 变体可能只能得到诊断/原始提取结果。
-- 合并镜像主要用于分析，不保证可以直接刷写。
-
